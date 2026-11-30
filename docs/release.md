@@ -62,7 +62,7 @@ This starter now includes the packaging scaffolding needed to make signing, nota
 
 - Release verification now has offline action-gate regression tests and a
   30-second deadline per `gh` command, with concise failures and no edit retry.
-- Every expected hosted Electron asset must have a positive integer byte size
+- Every expected hosted Electron asset must occur once and have a positive integer byte size
   before verification or explicit draft publication can pass.
 - Checksum generation requires every supplied `--glob` to match a regular file;
   missing patterns fail before hashing or replacing a previous manifest.
@@ -417,7 +417,8 @@ retried automatically; verify the release state before trying again. Offline
 regression tests inject synthetic subprocess responses for these paths and the
 publication gate; they never contact GitHub or edit a release.
 
-That helper requires each expected asset below to have a positive integer byte
+That helper allows unrelated assets and requires exactly one copy of each
+expected asset below, with a positive integer byte
 size, reporting missing names separately from empty or invalid sizes:
 
 - macOS DMG, updater ZIP, `latest-mac.yml`, and macOS blockmaps
@@ -548,6 +549,11 @@ any symlink used in the manifest, still identifies the hashed generation before
 replacing the manifest. Keep build outputs stable until this step completes. A
 detected change or hash failure preserves an existing manifest.
 Existing manifest permissions and output symlinks are preserved; new manifests use the process umask.
+The helper flushes and syncs the staged manifest before replacement. On POSIX
+it also syncs the destination directory before reporting success. If the
+directory sync fails, the new manifest remains at the output path, the helper
+reports uncertain durability, and the command exits nonzero. Windows syncs the
+manifest file before replacement.
 If staging or replacement fails, that error remains the primary failure.
 If cleanup also fails, a separate diagnostic names the staging file left in
 the manifest's destination directory.
@@ -743,11 +749,24 @@ has copied sources, installed the bundled Python/packages, collected static
 files and passed structural validation. Builds use private build-only app data;
 `.stage/runtime-data` and unrelated `.stage` entries survive failed and successful
 rebuilds. Run staging with the packaged-like app closed, and run one build at a
-time. Publication briefly renames the old backend aside, then restores it if
-replacement fails. If rollback itself fails, the diagnostic names the private
-`previous-backend` retained for manual restoration; do not delete that tree.
-Normal failed builds remove only their own private tree. An interrupted build
-may leave a private tree; retain any previous backend it holds before cleanup.
+time. Recovery and publication share a short publisher claim in
+`.stage/.backend-publisher-*`. A live or inaccessible claim owner causes staging
+to exit with a busy diagnostic that names the claim. Retry after that process
+exits. A claim left by a killed run whose PID now belongs to an unrelated
+process stays busy; remove that claim directory once the PID is confirmed not
+to be a staging run.
+Publication briefly moves the old backend to the reserved
+`.stage/.backend-previous` directory. If replacement fails, the helper tries to
+restore it immediately. If staging stops during cutover or rollback fails, the
+next invocation restores the saved backend before building when `.stage/backend`
+is missing. When the live backend already exists, the saved copy is retired.
+An interrupted build can also leave a private `.backend-build-*` directory.
+Keep `.stage/.backend-previous` in place for recovery.
+If private staging cleanup fails after a build error, the original exit code
+and diagnostic are preserved and a second message names the staging directory.
+If cleanup alone fails after promotion, the command exits nonzero and reports
+the live backend and the staging directory. The success message follows
+successful cleanup.
 
 Symlink materialization copies the target and preserves its mode in a private
 sibling entry before replacing the link. Copy or chmod failure leaves the

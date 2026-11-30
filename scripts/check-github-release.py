@@ -5,6 +5,7 @@ import argparse
 import json
 import subprocess
 import sys
+from collections import Counter
 
 GH_TIMEOUT_SECONDS = 30
 MAX_ERROR_DETAIL = 800
@@ -97,13 +98,15 @@ def main() -> int:
     except ReleaseCheckError as exc:
         print(f"Release verification failed: {exc}", file=sys.stderr)
         return 1
-    assets = {asset["name"] for asset in release["assets"]}
-    missing = [name for name in expected_assets(args.tag) if name not in assets]
+    expected = expected_assets(args.tag)
+    counts = Counter(asset["name"] for asset in release["assets"])
+    missing = [name for name in expected if counts[name] == 0]
+    duplicates = [name for name in expected if counts[name] > 1]
 
     invalid = [
         asset["name"]
         for asset in release["assets"]
-        if asset["name"] in expected_assets(args.tag)
+        if asset["name"] in expected
         and (type(asset.get("size")) is not int or asset["size"] <= 0)
     ]
 
@@ -111,14 +114,18 @@ def main() -> int:
         print(f"Release {args.tag} is missing {len(missing)} expected asset(s):")
         for name in missing:
             print(f"- {name}")
+    if duplicates:
+        print(f"Release {args.tag} has duplicate expected asset names:")
+        for name in duplicates:
+            print(f"- {name}")
     if invalid:
         print(
             f"Release {args.tag} has {len(invalid)} expected asset(s) with empty or invalid size:"
         )
         for name in invalid:
             print(f"- {name}")
-    if missing or invalid:
-        print("Leave the release as a draft until the asset set is complete and nonempty.")
+    if missing or duplicates or invalid:
+        print("Leave the release as a draft until every expected asset is unique and nonempty.")
         return 1
 
     print(f"Release {args.tag} has the full hosted Electron asset set.")
