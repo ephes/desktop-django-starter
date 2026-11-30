@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Recover local package lookup from a dangling or incomplete latest pointer.
+
 - Find the highest complete numeric run ID when no latest pointer is available.
 
 - Stage all Electron and Tauri artifacts before replacing a cached run.

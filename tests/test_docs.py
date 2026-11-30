@@ -428,8 +428,6 @@ def test_tauri_packaging_workflow_mentions_tauri_action_and_checksums() -> None:
     assert "gh run list --workflow desktop-packages.yml" in justfile
     assert 'ln -s "$run_id" dist/github-actions/latest' in justfile
     assert 'ln -s "$run_id" dist/github-actions/tauri/latest' in justfile
-    assert "readlink dist/github-actions/latest" in justfile
-    assert "readlink dist/github-actions/tauri/latest" in justfile
 
 
 def test_github_release_helpers_use_release_verifier() -> None:

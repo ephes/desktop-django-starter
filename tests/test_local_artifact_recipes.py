@@ -169,3 +169,40 @@ def test_latest_path_chooses_newest_complete_decimal_run(checkout, package):
     (cache / "102").symlink_to("99", target_is_directory=True)
 
     assert_latest_path(checkout, recipe, cache / "100")
+
+
+def test_latest_path_recovers_stale_pointers(checkout, package):
+    recipe, cache = package
+    for run in ("98", "99", "100", "101"):
+        seed_complete_run(cache / run, recipe)
+    next((cache / "101" / "linux").glob("*.bin")).unlink()
+    pointer = cache / "latest"
+    pointer.symlink_to("98")
+    receipt = cache / "latest-run.txt"
+    receipt.write_text("99\n")
+    assert_latest_path(checkout, recipe, cache / "98")
+
+    pointer.unlink()
+    pointer.symlink_to("999")
+    assert_latest_path(checkout, recipe, cache / "99")
+
+    pointer.unlink()
+    pointer.symlink_to("101")
+    assert_latest_path(checkout, recipe, cache / "99")
+
+    for stale_id in ("999", "101", "../100", ""):
+        receipt.write_text(stale_id + "\n")
+        assert_latest_path(checkout, recipe, cache / "100")
+
+
+def test_latest_path_reports_when_no_complete_run_exists(checkout, package):
+    recipe, cache = package
+    (cache / "100").mkdir(parents=True)
+    (cache / "latest").symlink_to("100")
+    (cache / "latest-run.txt").write_text("99\n")
+
+    result = run_just(checkout, f"{recipe}-latest-path")
+
+    assert result.returncode != 0
+    assert not result.stdout
+    assert "No complete downloaded package runs" in result.stderr

@@ -576,8 +576,10 @@ latest pointer after a successful download. The helpers use `uv` to run the
 local staging script. They promote the run directory only after every upload
 has downloaded successfully. A failed retry leaves the previous run in place.
 
-When no latest pointer is available, the local latest-path helpers choose the
-highest numeric run ID with a manifest and all listed files for each platform.
+The local latest-path helpers check the symlink first and the text receipt next.
+If neither points to a complete run, they choose the highest complete numeric
+run ID. A complete run has a nonempty checksum manifest and all listed files
+for each platform. Verify file digests separately before promotion or install.
 
 Each checksum file is a plain-text SHA-256 manifest with one line per packaged installer, updater artifact, or metadata file:
 

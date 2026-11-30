@@ -116,20 +116,37 @@ def newest_package_run(shell: str) -> Path:
     raise ValueError(f"No complete downloaded package runs found under {cache.as_posix()}.")
 
 
+def latest_package_run(shell: str) -> Path:
+    cache = package_cache(shell)
+    run_ids = []
+    try:
+        run_ids.append((cache / "latest").readlink().as_posix())
+    except OSError:
+        pass
+    try:
+        run_ids.append((cache / "latest-run.txt").read_text(encoding="ascii").strip())
+    except (OSError, UnicodeError):
+        pass
+    for run_id in run_ids:
+        if decimal_id(run_id) and complete_package_run(shell, cache / run_id):
+            return cache / run_id
+    return newest_package_run(shell)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     download = commands.add_parser("download")
     download.add_argument("shell", choices=PACKAGE_NAMES)
     download.add_argument("run_id")
-    newest = commands.add_parser("newest")
-    newest.add_argument("shell", choices=PACKAGE_NAMES)
+    latest = commands.add_parser("latest")
+    latest.add_argument("shell", choices=PACKAGE_NAMES)
     args = parser.parse_args()
     try:
         if args.command == "download":
             download_package(args.shell, args.run_id)
         else:
-            print(newest_package_run(args.shell).as_posix())
+            print(latest_package_run(args.shell).as_posix())
     except subprocess.CalledProcessError as error:
         print(error, file=sys.stderr)
         return error.returncode

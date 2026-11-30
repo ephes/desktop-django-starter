@@ -138,20 +138,7 @@ github-package-latest-run BRANCH="":
     echo "$run_id"
 
 github-package-latest-path:
-    @set -eu; \
-    if [ -L dist/github-actions/latest ]; then \
-        latest_path="$(readlink dist/github-actions/latest)"; \
-        echo "dist/github-actions/$latest_path"; \
-        exit 0; \
-    fi; \
-    if [ -f dist/github-actions/latest-run.txt ]; then \
-        run_id="$(cat dist/github-actions/latest-run.txt)"; \
-        run_dir="dist/github-actions/$run_id"; \
-        [ -d "$run_dir" ] || { echo "Recorded latest run $run_id is not downloaded locally."; exit 1; }; \
-        echo "$run_dir"; \
-        exit 0; \
-    fi; \
-    uv run --no-project python scripts/local-artifacts.py newest electron
+    @uv run --no-project python scripts/local-artifacts.py latest electron
 
 github-package-download-latest BRANCH="":
     @set -eu; \
@@ -198,20 +185,7 @@ github-package-tauri-latest-run BRANCH="":
     echo "$run_id"
 
 github-package-tauri-latest-path:
-    @set -eu; \
-    if [ -L dist/github-actions/tauri/latest ]; then \
-        latest_path="$(readlink dist/github-actions/tauri/latest)"; \
-        echo "dist/github-actions/tauri/$latest_path"; \
-        exit 0; \
-    fi; \
-    if [ -f dist/github-actions/tauri/latest-run.txt ]; then \
-        run_id="$(cat dist/github-actions/tauri/latest-run.txt)"; \
-        run_dir="dist/github-actions/tauri/$run_id"; \
-        [ -d "$run_dir" ] || { echo "Recorded latest Tauri run $run_id is not downloaded locally."; exit 1; }; \
-        echo "$run_dir"; \
-        exit 0; \
-    fi; \
-    uv run --no-project python scripts/local-artifacts.py newest tauri
+    @uv run --no-project python scripts/local-artifacts.py latest tauri
 
 github-package-tauri-download-latest BRANCH="":
     @set -eu; \

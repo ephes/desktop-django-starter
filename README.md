@@ -247,14 +247,14 @@ The generated Electron icon outputs under `shells/electron/assets/icons/` are ke
 - `just github-package`: trigger the GitHub Actions cross-platform packaging workflow for the current branch
 - `just github-package-download <run-id>`: download a specific packaging workflow run into `dist/github-actions/<run-id>/`
 - `just github-package-latest-run`: print the latest successful packaging workflow run id for the current branch
-- `just github-package-latest-path`: print the local path for the last `github-package-download-latest` download
+- `just github-package-latest-path`: print the local path for the latest complete downloaded Electron run
 - `just github-package-download-latest`: download the latest successful packaging workflow run for the current branch
 - `just github-release-verify <tag>`: check that a draft Electron GitHub Release has the full hosted asset set before publishing
 - `just github-release-publish <tag>`: verify the hosted asset set and then publish the draft Electron GitHub Release
 - `just github-package-tauri`: trigger the Tauri GitHub Actions packaging workflow for the current branch
 - `just github-package-tauri-download <run-id>`: download a specific Tauri packaging workflow run into `dist/github-actions/tauri/<run-id>/`
 - `just github-package-tauri-latest-run`: print the latest successful Tauri packaging workflow run id for the current branch
-- `just github-package-tauri-latest-path`: print the local path for the last `github-package-tauri-download-latest` download
+- `just github-package-tauri-latest-path`: print the local path for the latest complete downloaded Tauri run
 - `just github-package-tauri-download-latest`: download the latest successful Tauri packaging workflow run for the current branch
 - `just dev`: same as `just electron-start`
 - `just docs`: build the docs and open the generated site
@@ -306,7 +306,7 @@ For the experimental Positron shell, use `just positron-install` once and then `
 For the packaged-mode staging slice, use `just packaged-start`.
 The `.stage/` directory is rebuilt on each packaged staging run and should be treated as ephemeral.
 
-For GitHub-built Electron install artifacts, use `just github-package` and then `just github-package-download-latest` once the workflow succeeds. The download helpers require the GitHub CLI plus an authenticated `gh` session and place per-platform artifacts under `dist/github-actions/<run-id>/`. `just github-package-latest-run` prints the current latest run id, `just github-package-download-latest` records the run id in `dist/github-actions/latest-run.txt`, attempts to create `dist/github-actions/latest` as a symlink when the local platform allows it, and `just github-package-latest-path` prints the resolved local directory for that latest download.
+For GitHub-built Electron install artifacts, use `just github-package` and then `just github-package-download-latest` once the workflow succeeds. The download helpers require `uv`, the GitHub CLI, and an authenticated `gh` session and place per-platform artifacts under `dist/github-actions/<run-id>/`. `just github-package-latest-run` prints the current latest run id, `just github-package-download-latest` records the run id in `dist/github-actions/latest-run.txt`, attempts to create `dist/github-actions/latest` as a symlink when the local platform allows it, and `just github-package-latest-path` checks the symlink, then the text receipt, then the highest complete numeric run ID.
 For the draft GitHub Release created by `publish_release=true`, use `just github-release-verify v<version>` before publishing it. `just github-release-publish v<version>` runs the same verification and only flips the release out of draft mode after the expected macOS, Windows, Linux, and `latest*.yml` assets are present with positive integer byte sizes. Verification is read-only by default; each `gh` command has a 30-second timeout. Failures return nonzero, and an uncertain edit is never automatically retried. See the release guide for diagnostics and checksum glob requirements.
 Pass a different branch as the first argument when needed, for example `just github-package my-branch`.
 
