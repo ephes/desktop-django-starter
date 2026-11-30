@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reject duplicate expected Electron assets during hosted release verification.
+
 - Sync checksum manifests before reporting success and report uncertain
   durability if the destination directory sync fails after replacement.
 

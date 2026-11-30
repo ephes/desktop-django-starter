@@ -62,7 +62,7 @@ This starter now includes the packaging scaffolding needed to make signing, nota
 
 - Release verification now has offline action-gate regression tests and a
   30-second deadline per `gh` command, with concise failures and no edit retry.
-- Every expected hosted Electron asset must have a positive integer byte size
+- Every expected hosted Electron asset must occur once and have a positive integer byte size
   before verification or explicit draft publication can pass.
 - Checksum generation requires every supplied `--glob` to match a regular file;
   missing patterns fail before hashing or replacing a previous manifest.
@@ -417,7 +417,8 @@ retried automatically; verify the release state before trying again. Offline
 regression tests inject synthetic subprocess responses for these paths and the
 publication gate; they never contact GitHub or edit a release.
 
-That helper requires each expected asset below to have a positive integer byte
+That helper allows unrelated assets and requires exactly one copy of each
+expected asset below, with a positive integer byte
 size, reporting missing names separately from empty or invalid sizes:
 
 - macOS DMG, updater ZIP, `latest-mac.yml`, and macOS blockmaps

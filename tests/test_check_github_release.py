@@ -70,6 +70,29 @@ def test_explicit_publish_edits_draft_once(monkeypatch, release_cli, capsys):
     assert f"Published release {TAG}" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("duplicate_expected", [True, False])
+def test_only_duplicate_expected_names_block_publish(
+    monkeypatch, release_cli, capsys, duplicate_expected
+):
+    extra_name = ASSETS[2] if duplicate_expected else "release-notes.txt"
+    calls = drive(
+        monkeypatch,
+        release_cli,
+        publish=True,
+        assets=[{"name": name, "size": 42} for name in [*ASSETS, extra_name]],
+    )
+    result = release_cli.main()
+    output = capsys.readouterr().out
+    if duplicate_expected:
+        assert result == 1
+        assert len(calls) == 1
+        assert "duplicate" in output
+        assert f"- {extra_name}" in output
+    else:
+        assert result == 0
+        assert calls[-1] == ["gh", "release", "edit", TAG, "--draft=false"]
+
+
 @pytest.mark.parametrize("missing", ASSETS)
 @pytest.mark.parametrize("publish", [False, True])
 def test_each_missing_asset_blocks_edit(monkeypatch, release_cli, capsys, missing, publish):
