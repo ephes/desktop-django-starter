@@ -570,6 +570,10 @@ The Tauri workflow uses the same checksum pattern:
 - `desktop-django-starter-tauri-windows` plus `desktop-django-starter-tauri-windows-checksums`
 - `desktop-django-starter-tauri-linux` plus `desktop-django-starter-tauri-linux-checksums`
 
+The Electron and Tauri download recipes fail if any platform artifact or
+checksum download fails. The download-latest recipes only update the local
+latest pointer after a successful download.
+
 Each checksum file is a plain-text SHA-256 manifest with one line per packaged installer, updater artifact, or metadata file:
 
 ```text

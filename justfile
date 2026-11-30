@@ -134,7 +134,7 @@ github-package-download RUN_ID:
     gh run download "{{RUN_ID}}" --name desktop-django-starter-windows --dir "$run_dir/windows" && \
     gh run download "{{RUN_ID}}" --name desktop-django-starter-windows-checksums --dir "$run_dir/windows" && \
     gh run download "{{RUN_ID}}" --name desktop-django-starter-linux --dir "$run_dir/linux" && \
-    gh run download "{{RUN_ID}}" --name desktop-django-starter-linux-checksums --dir "$run_dir/linux" && \
+    gh run download "{{RUN_ID}}" --name desktop-django-starter-linux-checksums --dir "$run_dir/linux" || exit $?; \
     echo "Downloaded workflow artifacts to $run_dir"; \
     echo "macOS:   $run_dir/macos"; \
     echo "Windows: $run_dir/windows"; \
@@ -208,7 +208,7 @@ github-package-tauri-download RUN_ID:
     gh run download "{{RUN_ID}}" --name desktop-django-starter-tauri-windows --dir "$run_dir/windows" && \
     gh run download "{{RUN_ID}}" --name desktop-django-starter-tauri-windows-checksums --dir "$run_dir/windows" && \
     gh run download "{{RUN_ID}}" --name desktop-django-starter-tauri-linux --dir "$run_dir/linux" && \
-    gh run download "{{RUN_ID}}" --name desktop-django-starter-tauri-linux-checksums --dir "$run_dir/linux" && \
+    gh run download "{{RUN_ID}}" --name desktop-django-starter-tauri-linux-checksums --dir "$run_dir/linux" || exit $?; \
     echo "Downloaded Tauri workflow artifacts to $run_dir"; \
     echo "macOS:   $run_dir/macos"; \
     echo "Windows: $run_dir/windows"; \

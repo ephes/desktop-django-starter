@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Report failed Electron and Tauri artifact downloads and keep the previous
+  latest-run pointer on failure.
+
 - Stop admitting Positron requests during shutdown and hold the profile lock
   through active WSGI responses and database cleanup.
 
