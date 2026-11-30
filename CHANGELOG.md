@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Keep the wrapper config write error when temporary-file cleanup also fails,
+  and report the leftover temporary file path.
+
 - Preserve the primary backend build error if scratch cleanup fails, and report
   the live backend when cleanup fails after promotion.
 

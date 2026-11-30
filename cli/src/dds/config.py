@@ -36,7 +36,7 @@ _SHARING_RETRY_DELAYS: tuple[float, ...] = (0.01, 0.02, 0.05, 0.1, 0.2) if os.na
 
 
 class ConfigError(RuntimeError):
-    """Raised when the user config cannot be read or parsed."""
+    """Raised when the user config cannot be read, parsed, or saved."""
 
 
 @dataclass(frozen=True)
@@ -158,11 +158,19 @@ def save_wrapper_config(config: WrapperConfig, path: Path | None = None) -> Path
             temp_path = Path(stream.name)
             stream.write(payload)
         _retry_sharing_violation(lambda: temp_path.replace(resolved_path))
-    except OSError as exc:
-        raise ConfigError(f"Could not write {resolved_path}: {exc}") from exc
-    finally:
+    except BaseException as exc:
+        cleanup_failure = None
         if temp_path is not None:
-            temp_path.unlink(missing_ok=True)
+            try:
+                temp_path.unlink(missing_ok=True)
+            except OSError as cleanup_error:
+                cleanup_failure = cleanup_error
+        if not isinstance(exc, OSError):
+            raise
+        message = f"Could not write {resolved_path}: {exc}"
+        if cleanup_failure is not None:
+            message += f"\nCould not remove temporary config {temp_path}: {cleanup_failure}"
+        raise ConfigError(message) from exc
 
     return resolved_path
 
