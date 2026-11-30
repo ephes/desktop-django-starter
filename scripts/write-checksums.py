@@ -7,9 +7,9 @@ import hashlib
 import os
 import stat
 import sys
-import tempfile
 from contextlib import suppress
 from pathlib import Path
+from uuid import uuid4
 
 
 def artifact_generation(info: os.stat_result) -> tuple[int, ...]:
@@ -115,6 +115,70 @@ def resolve_matches(
     return matches
 
 
+def same_directory(path: Path, expected: os.stat_result) -> bool:
+    try:
+        return os.path.samestat(path.stat(), expected)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+
+
+def replace_manifest(
+    output: Path,
+    contents: str,
+    matches: list[tuple[Path, os.stat_result]],
+    directory: int | None,
+    parent: os.stat_result,
+) -> None:
+    destination = Path(output.name) if directory is not None else output
+    stage = destination.with_name(f".checksums-{uuid4().hex}")
+    staged = False
+
+    def open_stage(path: str, flags: int) -> int:
+        return os.open(path, flags, 0o600, dir_fd=directory)
+
+    if directory is None and not same_directory(output.parent, parent):
+        raise SystemExit(f"Checksum destination directory changed: {output.parent}")
+
+    try:
+        mode = stat.S_IMODE(os.stat(destination, dir_fd=directory).st_mode)
+    except FileNotFoundError:
+        creation_mask = os.umask(0)
+        os.umask(creation_mask)
+        mode = 0o666 & ~creation_mask
+
+    try:
+        with open(stage, "x", encoding="utf-8", opener=open_stage) as handle:
+            staged = True
+            handle.write(contents)
+            handle.flush()
+            if os.name == "posix":
+                os.fchmod(handle.fileno(), mode)
+            else:
+                if not same_directory(output.parent, parent):
+                    raise SystemExit(f"Checksum destination directory changed: {output.parent}")
+                stage.chmod(mode)
+            os.fsync(handle.fileno())
+        for path, info in matches:
+            verify_artifact(path, info)
+        if not same_directory(output.parent, parent):
+            raise SystemExit(f"Checksum destination directory changed: {output.parent}")
+        os.replace(stage, destination, src_dir_fd=directory, dst_dir_fd=directory)
+    except BaseException:
+        if staged:
+            try:
+                if directory is None and not same_directory(output.parent, parent):
+                    raise OSError("Checksum destination directory changed")
+                with suppress(FileNotFoundError):
+                    os.unlink(stage, dir_fd=directory)
+            except OSError:
+                with suppress(OSError, ValueError):
+                    print(
+                        f"Could not remove checksum staging file {stage.name!r}.",
+                        file=sys.stderr,
+                    )
+        raise
+
+
 def main() -> int:
     args = parse_args()
     matches = resolve_matches(args.patterns, args.optional_patterns)
@@ -135,42 +199,25 @@ def main() -> int:
 
     output = args.output.resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
-    if output.exists():
-        mode = stat.S_IMODE(output.stat().st_mode)
-    else:
-        creation_mask = os.umask(0)
-        os.umask(creation_mask)
-        mode = 0o666 & ~creation_mask
     lines = [f"{sha256_digest(path, info)}  {path.name}" for path, info in matches]
-    temporary = None
+    directory = os.open(output.parent, os.O_RDONLY | os.O_DIRECTORY) if os.name == "posix" else None
+    # os.replace shares os.rename's dir_fd support.
+    relative_to = directory if os.rename in os.supports_dir_fd else None
     try:
-        with tempfile.NamedTemporaryFile(
-            mode="w", encoding="utf-8", dir=output.parent, delete=False
-        ) as handle:
-            temporary = Path(handle.name)
-            handle.write("\n".join(lines) + "\n")
-            handle.flush()
-            temporary.chmod(mode)
-            os.fsync(handle.fileno())
-        for path, info in matches:
-            verify_artifact(path, info)
-        os.replace(temporary, output)
+        parent = os.fstat(directory) if directory is not None else output.parent.stat()
+        replace_manifest(output, "\n".join(lines) + "\n", matches, relative_to, parent)
+        # A path-based replacement needs an identity check before any directory sync.
+        moved = relative_to is None and not same_directory(output.parent, parent)
     except BaseException:
-        if temporary is not None:
-            try:
-                temporary.unlink(missing_ok=True)
-            except OSError:
-                with suppress(OSError, ValueError):
-                    print(
-                        f"Could not remove checksum staging file {temporary.name!r}.",
-                        file=sys.stderr,
-                    )
+        if directory is not None:
+            with suppress(OSError):
+                os.close(directory)
         raise
-    if os.name == "posix":
+    if directory is not None:
         try:
-            directory = os.open(output.parent, os.O_RDONLY | os.O_DIRECTORY)
             try:
-                os.fsync(directory)
+                if not moved:
+                    os.fsync(directory)
             finally:
                 os.close(directory)
         except OSError as error:
@@ -179,6 +226,11 @@ def main() -> int:
                 file=sys.stderr,
             )
             return 1
+    if moved or not same_directory(output.parent, parent):
+        print(
+            f"Replaced manifest, but destination directory changed: {args.output}", file=sys.stderr
+        )
+        return 1
     print(f"Wrote {args.output} for {len(matches)} artifact(s)")
     return 0
 
