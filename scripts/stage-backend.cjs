@@ -343,10 +343,18 @@ try {
   runPackagedManageCommand(bundledPython, ["collectstatic", "--noinput"]);
   validateBackend();
   withBackendPublisher(publishBackend);
-  process.stdout.write(`Staged backend bundle at ${publishedBackendRoot}\n`);
 } catch (error) {
   process.stderr.write(`${error.message}\n`);
   process.exitCode = error.exitCode ?? 1;
 } finally {
-  fs.rmSync(workRoot, { recursive: true, force: true });
+  try {
+    fs.rmSync(workRoot, { recursive: true, force: true });
+  } catch (error) {
+    const live = process.exitCode ? "" : `Backend promoted at ${publishedBackendRoot}. `;
+    process.stderr.write(`${live}Could not remove backend staging directory ${workRoot}: ${error.message}\n`);
+    process.exitCode ??= 1;
+  }
+}
+if (!process.exitCode) {
+  process.stdout.write(`Staged backend bundle at ${publishedBackendRoot}\n`);
 }

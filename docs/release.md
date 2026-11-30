@@ -759,6 +759,11 @@ next invocation restores the saved backend before building when `.stage/backend`
 is missing. When the live backend already exists, the saved copy is retired.
 An interrupted build can also leave a private `.backend-build-*` directory.
 Keep `.stage/.backend-previous` and any publisher claims in place for recovery.
+If private staging cleanup fails after a build error, the original exit code
+and diagnostic are preserved and a second message names the staging directory.
+If cleanup alone fails after promotion, the command exits nonzero and reports
+the live backend and the staging directory. The success message follows
+successful cleanup.
 
 Symlink materialization copies the target and preserves its mode in a private
 sibling entry before replacing the link. Copy or chmod failure leaves the

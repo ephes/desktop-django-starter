@@ -8,7 +8,7 @@ const assert = require('node:assert/strict');
 const scriptRoot = path.resolve(__dirname, '../../scripts');
 
 function fixture(fn) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dds-stage-'));
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dds-stage-')));
   try {
     fs.mkdirSync(path.join(root, 'scripts'));
     for (const name of fs.readdirSync(scriptRoot).filter(n => n.endsWith('.cjs'))) {
@@ -30,6 +30,14 @@ const root = __dirname;
 const fail = process.argv[2];
 const realRename = fs.renameSync;
 const realSpawn = require('node:child_process').spawnSync;
+const realRemove = fs.rmSync;
+fs.rmSync = (target, options) => {
+  if (fail.endsWith('-cleanup') && path.dirname(target) === path.join(root, '.stage') &&
+      path.basename(target).startsWith('.backend-build-')) {
+    throw new Error('injected scratch removal failure');
+  }
+  return realRemove(target, options);
+};
 let failedRename = false;
 fs.renameSync = (source, dest) => {
   if (fail === 'publish' && dest === path.join(root, '.stage/backend') && !failedRename) {
@@ -53,7 +61,7 @@ fs.renameSync = (source, dest) => {
 require('node:child_process').spawnSync = (command, args, options = {}) => {
   const operation = args[0] === 'manage.py' ? args[1] : args.slice(0, 2).join(' ');
   fs.appendFileSync(path.join(root, 'trace'), operation + '\\n');
-  if ((fail === 'download' && operation === 'python install') ||
+  if ((['download', 'download-cleanup'].includes(fail) && operation === 'python install') ||
       (fail === 'install' && operation === 'pip install') ||
       (fail === 'runtime-info' && args[0] === '-c') ||
       (fail === 'collectstatic' && operation === 'collectstatic')) {
@@ -154,3 +162,27 @@ test('staging cannot recover while another publisher owns the cutover', () => fi
   assert.equal(result.status, 0, result.stderr);
   assert.equal(fs.readFileSync(path.join(root, '.stage/backend/manage.py'), 'utf8'), 'new-manage');
 }));
+
+for (const built of [false, true]) {
+  test(`scratch cleanup failure after ${built ? 'promotion' : 'build failure'}`, () => fixture(root => {
+    const result = run(root, built ? 'success-cleanup' : 'download-cleanup');
+    const stage = path.join(root, '.stage');
+    const scratch = fs.readdirSync(stage).find(name => name.startsWith('.backend-build-'));
+    assert.ok(scratch);
+    assert.equal(result.status, built ? 1 : 7, result.stderr);
+    assert.doesNotMatch(result.stdout, /Staged backend bundle/);
+    const diagnostics = result.stderr.trim().split('\n');
+    const cleanup = diagnostics.at(-1);
+    assert.ok(cleanup.includes(path.join(stage, scratch)), result.stderr);
+    assert.match(cleanup, /injected scratch removal failure/);
+    if (built) {
+      assert.ok(cleanup.includes(`Backend promoted at ${path.join(stage, 'backend')}`));
+      assert.equal(fs.readFileSync(path.join(stage, 'backend/manage.py'), 'utf8'), 'new-manage');
+    } else {
+      assert.equal(diagnostics.length, 2);
+      assert.match(diagnostics[0], /failed with exit status 7/);
+      assert.equal(fs.readFileSync(path.join(stage, 'backend/last-success'), 'utf8'), 'old-backend');
+    }
+    assert.doesNotMatch(result.stderr, /\n\s+at /);
+  }));
+}

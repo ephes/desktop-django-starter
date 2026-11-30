@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Preserve the primary backend build error if scratch cleanup fails, and report
+  the live backend when cleanup fails after promotion.
+
 - Recover the previous staged backend before rebuilding after an interrupted
   promotion, and refuse concurrent publishers during cutover.
 
