@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Verify the wrapper wheel's `RECORD` inventory, hashes and byte lengths
+  before replacing the local CLI distributions.
+
 - Verify downloaded Electron and Tauri artifacts against their SHA-256
   manifests before replacing cached runs or selecting the latest local run.
 

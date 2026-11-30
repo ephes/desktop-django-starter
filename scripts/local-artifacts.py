@@ -1,6 +1,8 @@
 """Stage local package artifacts before replacing a published directory."""
 
 import argparse
+import base64
+import csv
 import gzip
 import hashlib
 import os
@@ -14,6 +16,7 @@ import zipfile
 import zlib
 from collections import defaultdict
 from contextlib import contextmanager
+from io import TextIOWrapper
 from pathlib import Path
 
 PACKAGE_NAMES = {
@@ -22,6 +25,16 @@ PACKAGE_NAMES = {
 }
 PLATFORMS = {"macos": "macOS", "windows": "Windows", "linux": "Linux"}
 CHECKSUM_LINE = re.compile(r"([0-9a-fA-F]{64})  ([^/\\]+)")
+WHEEL_HASHES = {
+    "sha256",
+    "sha384",
+    "sha512",
+    "sha3_256",
+    "sha3_384",
+    "sha3_512",
+    "blake2s",
+    "blake2b",
+}
 
 
 def package_cache(shell: str) -> Path:
@@ -175,6 +188,46 @@ def latest_package_run(shell: str) -> Path:
     return newest_package_run(shell)
 
 
+def validate_wheel_record(archive: zipfile.ZipFile, record: str) -> None:
+    files = [member for member in archive.infolist() if not member.is_dir()]
+    remaining = {member.filename: member for member in files}
+    if len(remaining) != len(files):
+        raise ValueError("Duplicate CLI wheel member in RECORD inventory.")
+    # Legacy signatures are ZIP members excluded from RECORD by the wheel format.
+    remaining.pop(f"{record}.jws", None)
+    remaining.pop(f"{record}.p7s", None)
+    with TextIOWrapper(archive.open(record), encoding="utf-8", newline="") as inventory:
+        for row in csv.reader(inventory, strict=True):
+            if len(row) != 3:
+                raise ValueError("Expected three fields in CLI wheel RECORD row.")
+            name, checksum, size = row
+            member = remaining.pop(name, None)
+            if member is None:
+                raise ValueError(f"Unexpected or duplicate CLI wheel RECORD entry: {name}")
+            if (name != record or size) and (
+                not size.isascii() or not size.isdecimal() or int(size) != member.file_size
+            ):
+                raise ValueError(f"CLI wheel RECORD size mismatch: {name}")
+            if name == record:
+                if checksum:
+                    raise ValueError("CLI wheel RECORD must omit its own hash.")
+                continue
+
+            algorithm, separator, expected = checksum.partition("=")
+            if not separator or algorithm not in WHEEL_HASHES:
+                raise ValueError(f"Missing or unsupported CLI wheel RECORD hash: {name}")
+            with archive.open(member) as source:
+                actual = base64.urlsafe_b64encode(digest_stream(source, algorithm))
+                if source.tell() != member.file_size:
+                    raise ValueError(f"CLI wheel RECORD size mismatch: {name}")
+            if actual.rstrip(b"=").decode("ascii") != expected:
+                raise ValueError(f"CLI wheel RECORD hash mismatch: {name}")
+        if inventory.buffer.tell() != archive.getinfo(record).file_size:
+            raise ValueError(f"CLI wheel RECORD size mismatch: {record}")
+    if remaining:
+        raise ValueError(f"Missing CLI wheel RECORD entry: {next(iter(remaining))}")
+
+
 def validate_cli_distributions(staged: Path) -> None:
     sdists = list(staged.glob("desktop_django_starter-*.tar.gz"))
     if len(sdists) != 1 or len(list(staged.iterdir())) != 2:
@@ -188,6 +241,7 @@ def validate_cli_distributions(staged: Path) -> None:
         damaged = archive.testzip()
         if damaged is not None:
             raise ValueError(f"Damaged CLI wheel member: {damaged}")
+        validate_wheel_record(archive, f"{stem}.dist-info/RECORD")
     with gzip.open(sdist, "rb") as source, tarfile.open(fileobj=source, mode="r:") as archive:
         metadata = archive.getmember(f"{stem}/PKG-INFO")
         if not metadata.isfile() or not metadata.size:
@@ -239,7 +293,14 @@ def main() -> int:
     except subprocess.CalledProcessError as error:
         print(error, file=sys.stderr)
         return error.returncode
-    except (KeyError, tarfile.TarError, zipfile.BadZipFile, EOFError, zlib.error) as error:
+    except (
+        KeyError,
+        csv.Error,
+        tarfile.TarError,
+        zipfile.BadZipFile,
+        EOFError,
+        zlib.error,
+    ) as error:
         print(f"Invalid CLI distributions: {error}", file=sys.stderr)
         return 1
     except (OSError, ValueError) as error:

@@ -1,3 +1,5 @@
+import base64
+import csv
 import gzip
 import hashlib
 import os
@@ -8,7 +10,7 @@ import sys
 import tarfile
 import zipfile
 from contextlib import closing
-from io import BytesIO
+from io import BytesIO, StringIO
 from pathlib import Path
 
 import pytest
@@ -281,11 +283,23 @@ def write_cli_distributions(directory, version):
     directory.mkdir(parents=True)
     stem = f"desktop_django_starter-{version}"
     metadata = f"Metadata-Version: 2.1\nName: desktop-django-starter\nVersion: {version}\n"
+    files = {
+        "dds/__init__.py": f'VERSION = "{version}"\n'.encode(),
+        "dds/with,comma.txt": b"",
+        f"{stem}.dist-info/METADATA": metadata.encode(),
+        f"{stem}.dist-info/WHEEL": b"Wheel-Version: 1.0\nTag: py3-none-any\n",
+    }
+    record = f"{stem}.dist-info/RECORD"
     with zipfile.ZipFile(directory / f"{stem}-py3-none-any.whl", "w") as wheel:
-        wheel.writestr("dds/__init__.py", f'VERSION = "{version}"\n')
-        wheel.writestr(f"{stem}.dist-info/METADATA", metadata)
-        wheel.writestr(f"{stem}.dist-info/WHEEL", "Wheel-Version: 1.0\nTag: py3-none-any\n")
-        wheel.writestr(f"{stem}.dist-info/RECORD", "")
+        wheel.writestr("dds/", b"")
+        inventory = StringIO()
+        writer = csv.writer(inventory)
+        for name, payload in files.items():
+            wheel.writestr(name, payload)
+            digest = base64.urlsafe_b64encode(hashlib.sha256(payload).digest()).decode()
+            writer.writerow((name, f"sha256={digest.rstrip('=')}", len(payload)))
+        writer.writerow((record, "", ""))
+        wheel.writestr(record, inventory.getvalue())
     with tarfile.open(directory / f"{stem}.tar.gz", "w:gz") as sdist:
         payload = metadata.encode()
         member = tarfile.TarInfo(f"{stem}/PKG-INFO")
@@ -297,15 +311,58 @@ def write_cli_distributions(directory, version):
         sdist.addfile(member, BytesIO(payload))
 
 
+def change_wheel_record(wheel, failure):
+    with zipfile.ZipFile(wheel) as archive:
+        files = {member.filename: archive.read(member) for member in archive.infolist()}
+    record = next(name for name in files if name.endswith(".dist-info/RECORD"))
+    rows = list(csv.reader(StringIO(files[record].decode())))
+    match failure:
+        case "wheel-digest":
+            # Same length as the recorded member. Rewriting the ZIP updates its CRC.
+            files["dds/__init__.py"] = files["dds/__init__.py"].replace(b"2.0", b"3.0")
+        case "wheel-size":
+            rows[0][2] = str(int(rows[0][2]) + 1)
+        case "wheel-unlisted":
+            rows.pop(0)
+        case "wheel-duplicate":
+            rows.insert(0, rows[0])
+        case "wheel-unknown":
+            rows[0][0] = "absent.txt"
+    inventory = StringIO()
+    csv.writer(inventory).writerows(rows)
+    files[record] = inventory.getvalue().encode()
+    with zipfile.ZipFile(wheel, "w") as archive:
+        for name, payload in files.items():
+            archive.writestr(name, payload)
+    with zipfile.ZipFile(wheel) as archive:
+        assert archive.testzip() is None
+
+
 @pytest.mark.parametrize(
     "failure",
-    ["build-error", "missing-sdist", "broken-sdist", "truncated-member", "bad-header", "bad-crc"],
+    [
+        "build-error",
+        "missing-sdist",
+        "broken-sdist",
+        "truncated-member",
+        "bad-header",
+        "bad-crc",
+        "wheel-digest",
+        "wheel-size",
+        "wheel-unlisted",
+        "wheel-duplicate",
+        "wheel-unknown",
+    ],
 )
 def test_cli_build_keeps_last_valid_distributions(checkout, monkeypatch, failure):
     cli = checkout / "cli"
     published = cli / "dist"
     write_cli_distributions(published, "1.0")
     write_cli_distributions(cli / "fixtures", "2.0")
+    wheel = next((cli / "fixtures").glob("*.whl"))
+    complete_wheel = wheel.read_bytes()
+    if failure.startswith("wheel-"):
+        change_wheel_record(wheel, failure)
     sdist = next((cli / "fixtures").glob("*.tar.gz"))
     complete_sdist = sdist.read_bytes()
     if failure in {"truncated-member", "bad-header"}:
@@ -360,6 +417,8 @@ elif failure != "missing-sdist":
 
     assert {path.name: path.read_bytes() for path in published.iterdir()} == old
     assert result.returncode != 0
+    if failure.startswith("wheel-"):
+        assert "CLI wheel RECORD" in result.stderr
     target = checkout / "installed"
     install = subprocess.run(
         [
@@ -380,6 +439,7 @@ elif failure != "missing-sdist":
     assert (target / "dds" / "__init__.py").read_text() == 'VERSION = "1.0"\n'
 
     sdist.write_bytes(complete_sdist)
+    wheel.write_bytes(complete_wheel)
     monkeypatch.delenv("CLI_BUILD_FAILURE")
     result = run_just(checkout, "cli-build")
 
