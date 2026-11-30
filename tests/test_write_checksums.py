@@ -224,6 +224,48 @@ def test_successful_publication_skips_stage_cleanup(tmp_path, monkeypatch, check
     assert output.read_text() == f"{hashlib.sha256(b'artifact').hexdigest()}  app.zip\n"
 
 
+@pytest.mark.parametrize(
+    "fail_directory",
+    [
+        False,
+        pytest.param(
+            True, marks=pytest.mark.skipif(os.name != "posix", reason="POSIX directory fsync")
+        ),
+    ],
+)
+def test_sync_failure_reports_publication_state(
+    tmp_path, monkeypatch, capsys, checksum_script, fail_directory
+):
+    source = tmp_path / "app.zip"
+    source.write_bytes(b"artifact")
+    output = tmp_path / "checksums.txt"
+    output.write_text("previous manifest\n")
+    expected = f"{hashlib.sha256(b'artifact').hexdigest()}  app.zip\n"
+
+    def sync(descriptor):
+        if stat.S_ISDIR(os.fstat(descriptor).st_mode):
+            assert output.read_text() == expected
+            raise OSError("directory sync refused")
+        assert output.read_text() == "previous manifest\n"
+        assert os.fstat(descriptor).st_size == len(expected.replace("\n", os.linesep))
+        if not fail_directory:
+            raise OSError("staged sync refused")
+
+    monkeypatch.setattr(checksum_script.os, "fsync", sync)
+    monkeypatch.setattr(sys, "argv", [str(SCRIPT), "--glob", str(source), "--output", str(output)])
+
+    if fail_directory:
+        assert checksum_script.main() == 1
+        assert "durability is uncertain" in capsys.readouterr().err
+        assert output.read_text() == expected
+    else:
+        with pytest.raises(OSError, match="staged sync refused"):
+            checksum_script.main()
+        assert output.read_text() == "previous manifest\n"
+    assert not capsys.readouterr().out
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["app.zip", "checksums.txt"]
+
+
 @pytest.mark.skipif(os.name == "nt", reason="POSIX permissions")
 def test_replacement_preserves_mode_and_symlink(tmp_path):
     target = tmp_path / "target.txt"

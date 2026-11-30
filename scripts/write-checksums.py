@@ -149,7 +149,9 @@ def main() -> int:
         ) as handle:
             temporary = Path(handle.name)
             handle.write("\n".join(lines) + "\n")
-        temporary.chmod(mode)
+            handle.flush()
+            temporary.chmod(mode)
+            os.fsync(handle.fileno())
         for path, info in matches:
             verify_artifact(path, info)
         os.replace(temporary, output)
@@ -164,6 +166,19 @@ def main() -> int:
                         file=sys.stderr,
                     )
         raise
+    if os.name == "posix":
+        try:
+            directory = os.open(output.parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
+        except OSError as error:
+            print(
+                f"Replaced {args.output}, but manifest durability is uncertain: {error}",
+                file=sys.stderr,
+            )
+            return 1
     print(f"Wrote {args.output} for {len(matches)} artifact(s)")
     return 0
 

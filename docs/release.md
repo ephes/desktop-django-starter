@@ -548,6 +548,11 @@ any symlink used in the manifest, still identifies the hashed generation before
 replacing the manifest. Keep build outputs stable until this step completes. A
 detected change or hash failure preserves an existing manifest.
 Existing manifest permissions and output symlinks are preserved; new manifests use the process umask.
+The helper flushes and syncs the staged manifest before replacement. On POSIX
+it also syncs the destination directory before reporting success. If the
+directory sync fails, the new manifest remains at the output path, the helper
+reports uncertain durability, and the command exits nonzero. Windows syncs the
+manifest file before replacement.
 If staging or replacement fails, that error remains the primary failure.
 If cleanup also fails, a separate diagnostic names the staging file left in
 the manifest's destination directory.

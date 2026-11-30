@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Sync checksum manifests before reporting success and report uncertain
+  durability if the destination directory sync fails after replacement.
+
 - Keep the previous CLI wheel and sdist until a new build passes archive checks.
 
 - Preserve the development database when running `just clean`.
