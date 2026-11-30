@@ -124,21 +124,9 @@ github-package BRANCH="":
     [ -n "$branch" ] || { echo "Unable to determine a branch. Pass the branch name as the first argument."; exit 1; }; \
     gh workflow run desktop-packages.yml --ref "$branch"
 
+[positional-arguments]
 github-package-download RUN_ID:
-    @set -eu; \
-    run_dir="dist/github-actions/{{RUN_ID}}"; \
-    rm -rf "$run_dir"; \
-    mkdir -p "$run_dir"; \
-    gh run download "{{RUN_ID}}" --name desktop-django-starter-macos --dir "$run_dir/macos" && \
-    gh run download "{{RUN_ID}}" --name desktop-django-starter-macos-checksums --dir "$run_dir/macos" && \
-    gh run download "{{RUN_ID}}" --name desktop-django-starter-windows --dir "$run_dir/windows" && \
-    gh run download "{{RUN_ID}}" --name desktop-django-starter-windows-checksums --dir "$run_dir/windows" && \
-    gh run download "{{RUN_ID}}" --name desktop-django-starter-linux --dir "$run_dir/linux" && \
-    gh run download "{{RUN_ID}}" --name desktop-django-starter-linux-checksums --dir "$run_dir/linux" || exit $?; \
-    echo "Downloaded workflow artifacts to $run_dir"; \
-    echo "macOS:   $run_dir/macos"; \
-    echo "Windows: $run_dir/windows"; \
-    echo "Linux:   $run_dir/linux"
+    @uv run --no-project python scripts/local-artifacts.py download electron "$1"
 
 github-package-latest-run BRANCH="":
     @set -eu; \
@@ -198,21 +186,9 @@ github-package-tauri BRANCH="":
     [ -n "$branch" ] || { echo "Unable to determine a branch. Pass the branch name as the first argument."; exit 1; }; \
     gh workflow run tauri-packages.yml --ref "$branch"
 
+[positional-arguments]
 github-package-tauri-download RUN_ID:
-    @set -eu; \
-    run_dir="dist/github-actions/tauri/{{RUN_ID}}"; \
-    rm -rf "$run_dir"; \
-    mkdir -p "$run_dir"; \
-    gh run download "{{RUN_ID}}" --name desktop-django-starter-tauri-macos --dir "$run_dir/macos" && \
-    gh run download "{{RUN_ID}}" --name desktop-django-starter-tauri-macos-checksums --dir "$run_dir/macos" && \
-    gh run download "{{RUN_ID}}" --name desktop-django-starter-tauri-windows --dir "$run_dir/windows" && \
-    gh run download "{{RUN_ID}}" --name desktop-django-starter-tauri-windows-checksums --dir "$run_dir/windows" && \
-    gh run download "{{RUN_ID}}" --name desktop-django-starter-tauri-linux --dir "$run_dir/linux" && \
-    gh run download "{{RUN_ID}}" --name desktop-django-starter-tauri-linux-checksums --dir "$run_dir/linux" || exit $?; \
-    echo "Downloaded Tauri workflow artifacts to $run_dir"; \
-    echo "macOS:   $run_dir/macos"; \
-    echo "Windows: $run_dir/windows"; \
-    echo "Linux:   $run_dir/linux"
+    @uv run --no-project python scripts/local-artifacts.py download tauri "$1"
 
 github-package-tauri-latest-run BRANCH="":
     @set -eu; \

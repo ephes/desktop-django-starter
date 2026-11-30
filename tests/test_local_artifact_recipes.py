@@ -15,6 +15,11 @@ def checkout(tmp_path, monkeypatch):
     if os.name == "nt" or not shutil.which("just"):
         pytest.skip("recipe probes require just with a POSIX shell")
     shutil.copyfile(ROOT / "justfile", tmp_path / "justfile")
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    helper = ROOT / "scripts" / "local-artifacts.py"
+    if helper.exists():
+        shutil.copyfile(helper, scripts / helper.name)
     tools = tmp_path / "bin"
     tools.mkdir()
     monkeypatch.setenv("PATH", os.pathsep.join((str(tools), os.environ["PATH"])))
@@ -30,9 +35,7 @@ def stub(checkout, name, code):
 
 
 def run_just(checkout, *args):
-    return subprocess.run(
-        ["just", *args], cwd=checkout, capture_output=True, text=True, timeout=30
-    )
+    return subprocess.run(["just", *args], cwd=checkout, capture_output=True, text=True, timeout=30)
 
 
 @pytest.fixture(params=["electron", "tauri"])
@@ -87,3 +90,49 @@ def test_package_download_propagates_failure(checkout, package, fake_gh, monkeyp
     assert "Latest downloaded path" not in result.stdout
     assert pointer.readlink() == Path("99")
     assert receipt.read_text() == "99\n"
+
+
+def test_failed_download_keeps_published_run(checkout, package, fake_gh, monkeypatch):
+    recipe, cache = package
+    old = cache / "100"
+    old.mkdir(parents=True)
+    (old / "previous").write_bytes(b"previous run")
+    monkeypatch.setenv("FAIL_ARTIFACT", "linux-checksums")
+
+    result = run_just(checkout, f"{recipe}-download", "100")
+
+    assert result.returncode != 0
+    assert {p.name: p.read_bytes() for p in old.iterdir()} == {"previous": b"previous run"}
+    assert list(cache.iterdir()) == [old]
+
+    result = run_just(checkout, f"{recipe}-download", "101")
+
+    assert result.returncode != 0
+    assert list(cache.iterdir()) == [old]
+
+    monkeypatch.delenv("FAIL_ARTIFACT")
+    result = run_just(checkout, f"{recipe}-download", "100")
+
+    assert result.returncode == 0, result.stderr
+    assert {p.name for p in old.iterdir()} == set(PLATFORMS)
+    prefix = "desktop-django-starter" + ("-tauri" if recipe.endswith("-tauri") else "")
+    for platform in PLATFORMS:
+        assert {p.name for p in (old / platform).iterdir()} == {
+            f"{prefix}-{platform}",
+            f"{prefix}-{platform}-checksums",
+        }
+    assert list(cache.iterdir()) == [old]
+
+
+def test_download_latest_uses_text_receipt_without_symlinks(checkout, package, fake_gh):
+    recipe, cache = package
+    stub(checkout, "ln", "raise SystemExit(1)")
+
+    result = run_just(checkout, f"{recipe}-download-latest", "main")
+
+    assert result.returncode == 0, result.stderr
+    assert (cache / "latest-run.txt").read_text() == "100\n"
+    assert not (cache / "latest").is_symlink()
+    result = run_just(checkout, f"{recipe}-latest-path")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == str((cache / "100").relative_to(checkout))
