@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Fail runtime materialization if a directory disappears during the copy walk
+  after preflight.
+
 - Preserve the runtime preflight error when closing a directory also fails and
   report the close failure alongside it.
 

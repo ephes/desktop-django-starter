@@ -56,11 +56,15 @@ function materializeSymlinks(rootPath, limits) {
 }
 
 function materializeDirectory(rootPath) {
-  if (!fs.existsSync(rootPath)) {
-    return;
+  let entries;
+  try {
+    entries = fs.readdirSync(rootPath, { withFileTypes: true });
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+    throw new Error(`Staged runtime directory disappeared during materialization: ${rootPath}`, { cause: error });
   }
 
-  for (const entry of fs.readdirSync(rootPath, { withFileTypes: true })) {
+  for (const entry of entries) {
     const entryPath = path.join(rootPath, entry.name);
     const stats = fs.lstatSync(entryPath);
 

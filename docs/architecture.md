@@ -245,6 +245,9 @@ Current staged backend contract:
   directory also fails. The diagnostic includes the affected directory and
   records the close failure in `cleanupErrors`. A close failure by itself also
   stops staging.
+- Once preflight succeeds, a directory missing when the materialization walk
+  opens it stops staging with the affected path. A root that is already missing
+  when the helper is called remains a no-op.
 - A materialization error preserves the original copy/publication exception and
   appends cleanup diagnostics (`cleanupErrors`, `temporaryRoot`). After successful
   replacement, cleanup failure reports `committed: true`; do not retry as though

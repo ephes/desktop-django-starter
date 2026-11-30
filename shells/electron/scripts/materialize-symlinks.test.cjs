@@ -243,6 +243,33 @@ for (const maxBytes of [1, 100]) {
   }));
 }
 
+test('materialization refuses a directory that disappears during the copy walk', t => withTempRoot(root => {
+  const bundle = path.join(root, 'bundle');
+  const lib = path.join(bundle, 'lib');
+  const moved = path.join(root, 'moved-lib');
+  fs.mkdirSync(lib, { recursive: true });
+  fs.writeFileSync(path.join(lib, 'library'), 'library');
+
+  const lstat = fs.lstatSync;
+  t.mock.method(fs, 'lstatSync', (entryPath, ...args) => {
+    const stats = lstat(entryPath, ...args);
+    if (entryPath === lib) fs.renameSync(lib, moved);
+    return stats;
+  });
+
+  assert.throws(() => materializeSymlinks(bundle), error => {
+    assert.equal(error.message, `Staged runtime directory disappeared during materialization: ${lib}`);
+    assert.equal(error.cause.code, 'ENOENT');
+    return true;
+  });
+  assert.equal(fs.readFileSync(path.join(moved, 'library'), 'utf8'), 'library');
+}));
+
+test('materialization is a no-op for a root missing before preflight', () => withTempRoot(root => {
+  materializeSymlinks(path.join(root, 'missing'));
+  assert.deepEqual(fs.readdirSync(root), []);
+}));
+
 for (const failure of ['copy', 'publish', 'rollback', 'committed']) {
   test(`materialization ${failure} with failed cleanup preserves outcome and paths`, () => withTempRoot(root => {
     const target = path.join(root, 'target');
