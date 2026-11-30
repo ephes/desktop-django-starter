@@ -274,6 +274,8 @@ The generated Electron icon outputs under `shells/electron/assets/icons/` are ke
 - `just cli-test`: run the packaged wrapper CLI test suite
 - `just build`: build the Python package metadata scaffold
 - `just cli-build`: build the PyPI wrapper package used by `uvx desktop-django-starter ...`
+  The recipe checks the wheel and reads the source archive through the gzip
+  trailer before replacing `cli/dist`. A failed check leaves the previous build in place.
 
 For `just loc`, one `cloc` scan has a 30-second execution timeout. The language
 summary and directory breakdown use the same per-file counts, and the report

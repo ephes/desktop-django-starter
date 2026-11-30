@@ -1,6 +1,7 @@
 """Stage local package artifacts before replacing a published directory."""
 
 import argparse
+import gzip
 import os
 import re
 import shutil
@@ -9,6 +10,7 @@ import sys
 import tarfile
 import tempfile
 import zipfile
+import zlib
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -151,10 +153,20 @@ def validate_cli_distributions(staged: Path) -> None:
         damaged = archive.testzip()
         if damaged is not None:
             raise ValueError(f"Damaged CLI wheel member: {damaged}")
-    with tarfile.open(sdist, mode="r:gz") as archive:
+    with gzip.open(sdist, "rb") as source, tarfile.open(fileobj=source, mode="r:") as archive:
         metadata = archive.getmember(f"{stem}/PKG-INFO")
         if not metadata.isfile() or not metadata.size:
             raise ValueError("Missing CLI source distribution metadata.")
+        # getmember scans member headers and skips payloads. A bad late header can
+        # look like end-of-archive, so check the terminator at the next header offset.
+        source.seek(archive.offset)
+        end_marker = bytes(2 * tarfile.BLOCKSIZE)
+        if source.read(len(end_marker)) != end_marker:
+            raise tarfile.ReadError("Missing CLI source distribution end marker.")
+        # Read through gzip EOF to verify the trailer CRC and size.
+        while padding := source.read(64 * 1024):
+            if padding.strip(b"\0"):
+                raise tarfile.ReadError("Unexpected data after CLI source distribution end marker.")
 
 
 def build_cli() -> None:
@@ -192,7 +204,7 @@ def main() -> int:
     except subprocess.CalledProcessError as error:
         print(error, file=sys.stderr)
         return error.returncode
-    except (KeyError, tarfile.TarError, zipfile.BadZipFile, EOFError) as error:
+    except (KeyError, tarfile.TarError, zipfile.BadZipFile, EOFError, zlib.error) as error:
         print(f"Invalid CLI distributions: {error}", file=sys.stderr)
         return 1
     except (OSError, ValueError) as error:
