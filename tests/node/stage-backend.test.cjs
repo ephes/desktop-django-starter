@@ -54,7 +54,7 @@ fs.renameSync = (source, dest) => {
   }
   if (fail === 'concurrent-cutover' && source === live) {
     const other = realSpawn(process.execPath, [__filename, 'download'], { encoding: 'utf8', timeout: 5000 });
-    require('node:assert/strict').match(other.stderr, /Backend publication is busy/);
+    require('node:assert/strict').match(other.stderr, /Backend publication is busy.*remove the stale claim .*\.backend-publisher-/);
     require('node:assert/strict').equal(fs.existsSync(live), false);
   }
 };

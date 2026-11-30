@@ -751,14 +751,17 @@ files and passed structural validation. Builds use private build-only app data;
 rebuilds. Run staging with the packaged-like app closed, and run one build at a
 time. Recovery and publication share a short publisher claim in
 `.stage/.backend-publisher-*`. A live or inaccessible claim owner causes staging
-to exit with a busy diagnostic. Retry after that process exits.
+to exit with a busy diagnostic that names the claim. Retry after that process
+exits. A claim left by a killed run whose PID now belongs to an unrelated
+process stays busy; remove that claim directory once the PID is confirmed not
+to be a staging run.
 Publication briefly moves the old backend to the reserved
 `.stage/.backend-previous` directory. If replacement fails, the helper tries to
 restore it immediately. If staging stops during cutover or rollback fails, the
 next invocation restores the saved backend before building when `.stage/backend`
 is missing. When the live backend already exists, the saved copy is retired.
 An interrupted build can also leave a private `.backend-build-*` directory.
-Keep `.stage/.backend-previous` and any publisher claims in place for recovery.
+Keep `.stage/.backend-previous` in place for recovery.
 If private staging cleanup fails after a build error, the original exit code
 and diagnostic are preserved and a second message names the staging directory.
 If cleanup alone fails after promotion, the command exits nonzero and reports

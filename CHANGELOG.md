@@ -6,7 +6,8 @@
   the live backend when cleanup fails after promotion.
 
 - Recover the previous staged backend before rebuilding after an interrupted
-  promotion, and refuse concurrent publishers during cutover.
+  promotion, and refuse concurrent publishers during cutover with a diagnostic
+  that names the publisher claim.
 
 - Reject duplicate expected Electron assets during hosted release verification.
 

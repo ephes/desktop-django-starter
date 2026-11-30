@@ -260,7 +260,10 @@ function withBackendPublisher(action) {
         }
         if (error.code !== "EPERM") throw error;
       }
-      throw new Error(`Backend publication is busy (PID ${owner[1]}); retry staging.`);
+      throw new Error(
+        `Backend publication is busy (PID ${owner[1]}); retry staging. If PID ${owner[1]} `
+        + `is not a staging process, remove the stale claim ${contender}.`
+      );
     }
     action();
   } finally {
