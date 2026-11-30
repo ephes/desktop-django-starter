@@ -1,7 +1,10 @@
 """Stage local package artifacts before replacing a published directory."""
 
 import argparse
+import base64
+import csv
 import gzip
+import hashlib
 import os
 import re
 import shutil
@@ -11,7 +14,9 @@ import tarfile
 import tempfile
 import zipfile
 import zlib
+from collections import defaultdict
 from contextlib import contextmanager
+from io import TextIOWrapper
 from pathlib import Path
 
 PACKAGE_NAMES = {
@@ -19,7 +24,17 @@ PACKAGE_NAMES = {
     "tauri": "desktop-django-starter-tauri",
 }
 PLATFORMS = {"macos": "macOS", "windows": "Windows", "linux": "Linux"}
-CHECKSUM_LINE = re.compile(r"[0-9a-fA-F]{64}  ([^/\\]+)")
+CHECKSUM_LINE = re.compile(r"([0-9a-fA-F]{64})  ([^/\\]+)")
+WHEEL_HASHES = {
+    "sha256",
+    "sha384",
+    "sha512",
+    "sha3_256",
+    "sha3_384",
+    "sha3_512",
+    "blake2s",
+    "blake2b",
+}
 
 
 def package_cache(shell: str) -> Path:
@@ -61,6 +76,13 @@ def decimal_id(value: str) -> bool:
     return value.isascii() and value.isdecimal()
 
 
+def digest_stream(source, algorithm: str) -> bytes:
+    digest = hashlib.new(algorithm)
+    while chunk := source.read(1024 * 1024):
+        digest.update(chunk)
+    return digest.digest()
+
+
 def download_package(shell: str, run_id: str) -> None:
     if not decimal_id(run_id):
         raise ValueError(f"Expected a decimal GitHub run ID, got {run_id!r}")
@@ -82,33 +104,59 @@ def download_package(shell: str, run_id: str) -> None:
                     ],
                     check=True,
                 )
+        validate_package_run(shell, staged)
     label = "Tauri workflow" if shell == "tauri" else "workflow"
     print(f"Downloaded {label} artifacts to {destination.as_posix()}")
     for platform, label in PLATFORMS.items():
         print(f"{label + ':':8} {(destination / platform).as_posix()}")
 
 
-def complete_package_run(shell: str, run: Path) -> bool:
+def validate_platform_checksums(directory: Path, manifest: Path) -> None:
+    if directory.is_symlink() or manifest.is_symlink() or not manifest.is_file():
+        raise ValueError(f"Missing regular checksum manifest: {manifest}")
+    lines = manifest.read_text(encoding="utf-8").splitlines()
+    if not lines:
+        raise ValueError(f"Empty checksum manifest: {manifest}")
+
+    # Tauri's macOS upload can contain both dmg/ and macos/ subdirectories.
+    files: dict[str, list[Path]] = defaultdict(list)
+    for path in directory.rglob("*"):
+        if path != manifest and path.is_file():
+            files[path.name].append(path)
+
+    seen: set[str] = set()
+    for number, line in enumerate(lines, 1):
+        match = CHECKSUM_LINE.fullmatch(line)
+        if not match:
+            raise ValueError(f"Invalid checksum entry in {manifest}:{number}")
+        expected, name = match.groups()
+        if name in seen:
+            raise ValueError(f"Duplicate checksum entry in {manifest}: {name}")
+        seen.add(name)
+        matches = files.get(name, [])
+        if len(matches) > 1:
+            raise ValueError(f"Ambiguous artifact basename in {directory}: {name}")
+        if not matches or matches[0].is_symlink() or not matches[0].stat().st_size:
+            raise ValueError(f"Missing or empty artifact in {directory}: {name}")
+        with matches[0].open("rb") as source:
+            actual = digest_stream(source, "sha256").hex()
+        if actual != expected.lower():
+            raise ValueError(f"Checksum mismatch for {matches[0]}")
+
+
+def validate_package_run(shell: str, run: Path) -> None:
     if run.is_symlink() or not run.is_dir():
-        return False
+        raise ValueError(f"Expected a package run directory: {run}")
+    for platform in PLATFORMS:
+        directory = run / platform
+        manifest = directory / f"{PACKAGE_NAMES[shell]}-{platform}-sha256.txt"
+        validate_platform_checksums(directory, manifest)
+
+
+def complete_package_run(shell: str, run: Path) -> bool:
     try:
-        for platform in PLATFORMS:
-            directory = run / platform
-            manifest = directory / f"{PACKAGE_NAMES[shell]}-{platform}-sha256.txt"
-            lines = manifest.read_text(encoding="utf-8").splitlines()
-            # Tauri's macOS upload can contain both dmg/ and macos/ subdirectories.
-            files = {
-                path.name
-                for path in directory.rglob("*")
-                if path != manifest and path.is_file() and path.stat().st_size
-            }
-            if not lines:
-                return False
-            for line in lines:
-                match = CHECKSUM_LINE.fullmatch(line)
-                if not match or match[1] not in files:
-                    return False
-    except (OSError, UnicodeError):
+        validate_package_run(shell, run)
+    except (OSError, ValueError):
         return False
     return True
 
@@ -140,6 +188,46 @@ def latest_package_run(shell: str) -> Path:
     return newest_package_run(shell)
 
 
+def validate_wheel_record(archive: zipfile.ZipFile, record: str) -> None:
+    files = [member for member in archive.infolist() if not member.is_dir()]
+    remaining = {member.filename: member for member in files}
+    if len(remaining) != len(files):
+        raise ValueError("Duplicate CLI wheel member in RECORD inventory.")
+    # Legacy signatures are ZIP members excluded from RECORD by the wheel format.
+    remaining.pop(f"{record}.jws", None)
+    remaining.pop(f"{record}.p7s", None)
+    with TextIOWrapper(archive.open(record), encoding="utf-8", newline="") as inventory:
+        for row in csv.reader(inventory, strict=True):
+            if len(row) != 3:
+                raise ValueError("Expected three fields in CLI wheel RECORD row.")
+            name, checksum, size = row
+            member = remaining.pop(name, None)
+            if member is None:
+                raise ValueError(f"Unexpected or duplicate CLI wheel RECORD entry: {name}")
+            if (name != record or size) and (
+                not size.isascii() or not size.isdecimal() or int(size) != member.file_size
+            ):
+                raise ValueError(f"CLI wheel RECORD size mismatch: {name}")
+            if name == record:
+                if checksum:
+                    raise ValueError("CLI wheel RECORD must omit its own hash.")
+                continue
+
+            algorithm, separator, expected = checksum.partition("=")
+            if not separator or algorithm not in WHEEL_HASHES:
+                raise ValueError(f"Missing or unsupported CLI wheel RECORD hash: {name}")
+            with archive.open(member) as source:
+                actual = base64.urlsafe_b64encode(digest_stream(source, algorithm))
+                if source.tell() != member.file_size:
+                    raise ValueError(f"CLI wheel RECORD size mismatch: {name}")
+            if actual.rstrip(b"=").decode("ascii") != expected:
+                raise ValueError(f"CLI wheel RECORD hash mismatch: {name}")
+        if inventory.buffer.tell() != archive.getinfo(record).file_size:
+            raise ValueError(f"CLI wheel RECORD size mismatch: {record}")
+    if remaining:
+        raise ValueError(f"Missing CLI wheel RECORD entry: {next(iter(remaining))}")
+
+
 def validate_cli_distributions(staged: Path) -> None:
     sdists = list(staged.glob("desktop_django_starter-*.tar.gz"))
     if len(sdists) != 1 or len(list(staged.iterdir())) != 2:
@@ -153,6 +241,7 @@ def validate_cli_distributions(staged: Path) -> None:
         damaged = archive.testzip()
         if damaged is not None:
             raise ValueError(f"Damaged CLI wheel member: {damaged}")
+        validate_wheel_record(archive, f"{stem}.dist-info/RECORD")
     with gzip.open(sdist, "rb") as source, tarfile.open(fileobj=source, mode="r:") as archive:
         metadata = archive.getmember(f"{stem}/PKG-INFO")
         if not metadata.isfile() or not metadata.size:
@@ -204,7 +293,14 @@ def main() -> int:
     except subprocess.CalledProcessError as error:
         print(error, file=sys.stderr)
         return error.returncode
-    except (KeyError, tarfile.TarError, zipfile.BadZipFile, EOFError, zlib.error) as error:
+    except (
+        KeyError,
+        csv.Error,
+        tarfile.TarError,
+        zipfile.BadZipFile,
+        EOFError,
+        zlib.error,
+    ) as error:
         print(f"Invalid CLI distributions: {error}", file=sys.stderr)
         return 1
     except (OSError, ValueError) as error:

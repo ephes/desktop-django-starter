@@ -1,4 +1,7 @@
+import base64
+import csv
 import gzip
+import hashlib
 import os
 import shutil
 import sqlite3
@@ -7,7 +10,7 @@ import sys
 import tarfile
 import zipfile
 from contextlib import closing
-from io import BytesIO
+from io import BytesIO, StringIO
 from pathlib import Path
 
 import pytest
@@ -60,6 +63,7 @@ def fake_gh(checkout):
         checkout,
         "gh",
         """
+import hashlib
 import os
 import sys
 from pathlib import Path
@@ -73,11 +77,17 @@ else:
         sys.exit(17)
     target = Path(sys.argv[7])
     target.mkdir(parents=True, exist_ok=True)
+    payload = b"new artifact"
+    fault = os.environ.get("PACKAGE_FAULT") if "-macos" in name else None
     if name.endswith("-checksums"):
         base = name.removesuffix("-checksums")
-        (target / (base + "-sha256.txt")).write_text("a" * 64 + "  " + base + chr(10))
+        digest = hashlib.sha256(payload).hexdigest()
+        (target / (base + "-sha256.txt")).write_text(digest + "  " + base + chr(10))
     else:
-        (target / name).write_text("new artifact")
+        directories = ("dmg", "macos") if fault == "duplicate" else (".",)
+        for directory in directories:
+            (target / directory).mkdir(exist_ok=True)
+            (target / directory / name).write_bytes(b"damaged" if fault == "digest" else payload)
 """,
     )
 
@@ -157,8 +167,33 @@ def seed_complete_run(run, recipe):
         if recipe.endswith("-tauri") and platform == "macos":
             artifact_dir /= "dmg"
         artifact_dir.mkdir(parents=True)
-        (artifact_dir / f"{name}.bin").write_text("example installer")
-        (platform_dir / f"{name}-sha256.txt").write_text(f"{'a' * 64}  {name}.bin\n")
+        payload = b"example installer"
+        (artifact_dir / f"{name}.bin").write_bytes(payload)
+        digest = hashlib.sha256(payload).hexdigest()
+        (platform_dir / f"{name}-sha256.txt").write_text(f"{digest}  {name}.bin\n")
+
+
+@pytest.mark.parametrize("fault", ["digest", "duplicate"])
+def test_invalid_download_keeps_verified_run(checkout, package, fake_gh, monkeypatch, fault):
+    recipe, cache = package
+    old = cache / "100"
+    seed_complete_run(old, recipe)
+    before = {p.relative_to(old): p.read_bytes() for p in old.rglob("*") if p.is_file()}
+    (cache / "latest").symlink_to("100")
+    (cache / "latest-run.txt").write_text("100\n")
+    monkeypatch.setenv("PACKAGE_FAULT", fault)
+
+    result = run_just(checkout, f"{recipe}-download-latest", "main")
+
+    assert result.returncode != 0
+    assert {"digest": "Checksum mismatch", "duplicate": "Ambiguous artifact basename"}[fault] in (
+        result.stderr
+    )
+    assert "Downloaded" not in result.stdout
+    assert {p.relative_to(old): p.read_bytes() for p in old.rglob("*") if p.is_file()} == before
+    assert (cache / "latest").readlink() == Path("100")
+    assert (cache / "latest-run.txt").read_text() == "100\n"
+    assert {p.name for p in cache.iterdir()} == {"100", "latest", "latest-run.txt"}
 
 
 def assert_latest_path(checkout, recipe, expected):
@@ -201,6 +236,17 @@ def test_latest_path_recovers_stale_pointers(checkout, package):
         assert_latest_path(checkout, recipe, cache / "100")
 
 
+def test_latest_path_skips_run_with_bad_digest(checkout, package):
+    recipe, cache = package
+    for run_id in ("99", "100"):
+        seed_complete_run(cache / run_id, recipe)
+    (cache / "latest").symlink_to("100")
+    (cache / "latest-run.txt").write_text("100\n")
+    next((cache / "100" / "linux").glob("*.bin")).write_bytes(b"damaged installer")
+
+    assert_latest_path(checkout, recipe, cache / "99")
+
+
 def test_latest_path_reports_when_no_complete_run_exists(checkout, package):
     recipe, cache = package
     (cache / "100").mkdir(parents=True)
@@ -237,11 +283,23 @@ def write_cli_distributions(directory, version):
     directory.mkdir(parents=True)
     stem = f"desktop_django_starter-{version}"
     metadata = f"Metadata-Version: 2.1\nName: desktop-django-starter\nVersion: {version}\n"
+    files = {
+        "dds/__init__.py": f'VERSION = "{version}"\n'.encode(),
+        "dds/with,comma.txt": b"",
+        f"{stem}.dist-info/METADATA": metadata.encode(),
+        f"{stem}.dist-info/WHEEL": b"Wheel-Version: 1.0\nTag: py3-none-any\n",
+    }
+    record = f"{stem}.dist-info/RECORD"
     with zipfile.ZipFile(directory / f"{stem}-py3-none-any.whl", "w") as wheel:
-        wheel.writestr("dds/__init__.py", f'VERSION = "{version}"\n')
-        wheel.writestr(f"{stem}.dist-info/METADATA", metadata)
-        wheel.writestr(f"{stem}.dist-info/WHEEL", "Wheel-Version: 1.0\nTag: py3-none-any\n")
-        wheel.writestr(f"{stem}.dist-info/RECORD", "")
+        wheel.writestr("dds/", b"")
+        inventory = StringIO()
+        writer = csv.writer(inventory)
+        for name, payload in files.items():
+            wheel.writestr(name, payload)
+            digest = base64.urlsafe_b64encode(hashlib.sha256(payload).digest()).decode()
+            writer.writerow((name, f"sha256={digest.rstrip('=')}", len(payload)))
+        writer.writerow((record, "", ""))
+        wheel.writestr(record, inventory.getvalue())
     with tarfile.open(directory / f"{stem}.tar.gz", "w:gz") as sdist:
         payload = metadata.encode()
         member = tarfile.TarInfo(f"{stem}/PKG-INFO")
@@ -253,15 +311,58 @@ def write_cli_distributions(directory, version):
         sdist.addfile(member, BytesIO(payload))
 
 
+def change_wheel_record(wheel, failure):
+    with zipfile.ZipFile(wheel) as archive:
+        files = {member.filename: archive.read(member) for member in archive.infolist()}
+    record = next(name for name in files if name.endswith(".dist-info/RECORD"))
+    rows = list(csv.reader(StringIO(files[record].decode())))
+    match failure:
+        case "wheel-digest":
+            # Same length as the recorded member. Rewriting the ZIP updates its CRC.
+            files["dds/__init__.py"] = files["dds/__init__.py"].replace(b"2.0", b"3.0")
+        case "wheel-size":
+            rows[0][2] = str(int(rows[0][2]) + 1)
+        case "wheel-unlisted":
+            rows.pop(0)
+        case "wheel-duplicate":
+            rows.insert(0, rows[0])
+        case "wheel-unknown":
+            rows[0][0] = "absent.txt"
+    inventory = StringIO()
+    csv.writer(inventory).writerows(rows)
+    files[record] = inventory.getvalue().encode()
+    with zipfile.ZipFile(wheel, "w") as archive:
+        for name, payload in files.items():
+            archive.writestr(name, payload)
+    with zipfile.ZipFile(wheel) as archive:
+        assert archive.testzip() is None
+
+
 @pytest.mark.parametrize(
     "failure",
-    ["build-error", "missing-sdist", "broken-sdist", "truncated-member", "bad-header", "bad-crc"],
+    [
+        "build-error",
+        "missing-sdist",
+        "broken-sdist",
+        "truncated-member",
+        "bad-header",
+        "bad-crc",
+        "wheel-digest",
+        "wheel-size",
+        "wheel-unlisted",
+        "wheel-duplicate",
+        "wheel-unknown",
+    ],
 )
 def test_cli_build_keeps_last_valid_distributions(checkout, monkeypatch, failure):
     cli = checkout / "cli"
     published = cli / "dist"
     write_cli_distributions(published, "1.0")
     write_cli_distributions(cli / "fixtures", "2.0")
+    wheel = next((cli / "fixtures").glob("*.whl"))
+    complete_wheel = wheel.read_bytes()
+    if failure.startswith("wheel-"):
+        change_wheel_record(wheel, failure)
     sdist = next((cli / "fixtures").glob("*.tar.gz"))
     complete_sdist = sdist.read_bytes()
     if failure in {"truncated-member", "bad-header"}:
@@ -316,6 +417,8 @@ elif failure != "missing-sdist":
 
     assert {path.name: path.read_bytes() for path in published.iterdir()} == old
     assert result.returncode != 0
+    if failure.startswith("wheel-"):
+        assert "CLI wheel RECORD" in result.stderr
     target = checkout / "installed"
     install = subprocess.run(
         [
@@ -336,6 +439,7 @@ elif failure != "missing-sdist":
     assert (target / "dds" / "__init__.py").read_text() == 'VERSION = "1.0"\n'
 
     sdist.write_bytes(complete_sdist)
+    wheel.write_bytes(complete_wheel)
     monkeypatch.delenv("CLI_BUILD_FAILURE")
     result = run_just(checkout, "cli-build")
 
