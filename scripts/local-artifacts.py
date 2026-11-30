@@ -2,6 +2,7 @@
 
 import argparse
 import gzip
+import hashlib
 import os
 import re
 import shutil
@@ -11,6 +12,7 @@ import tarfile
 import tempfile
 import zipfile
 import zlib
+from collections import defaultdict
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -19,7 +21,7 @@ PACKAGE_NAMES = {
     "tauri": "desktop-django-starter-tauri",
 }
 PLATFORMS = {"macos": "macOS", "windows": "Windows", "linux": "Linux"}
-CHECKSUM_LINE = re.compile(r"[0-9a-fA-F]{64}  ([^/\\]+)")
+CHECKSUM_LINE = re.compile(r"([0-9a-fA-F]{64})  ([^/\\]+)")
 
 
 def package_cache(shell: str) -> Path:
@@ -61,6 +63,13 @@ def decimal_id(value: str) -> bool:
     return value.isascii() and value.isdecimal()
 
 
+def digest_stream(source, algorithm: str) -> bytes:
+    digest = hashlib.new(algorithm)
+    while chunk := source.read(1024 * 1024):
+        digest.update(chunk)
+    return digest.digest()
+
+
 def download_package(shell: str, run_id: str) -> None:
     if not decimal_id(run_id):
         raise ValueError(f"Expected a decimal GitHub run ID, got {run_id!r}")
@@ -82,33 +91,59 @@ def download_package(shell: str, run_id: str) -> None:
                     ],
                     check=True,
                 )
+        validate_package_run(shell, staged)
     label = "Tauri workflow" if shell == "tauri" else "workflow"
     print(f"Downloaded {label} artifacts to {destination.as_posix()}")
     for platform, label in PLATFORMS.items():
         print(f"{label + ':':8} {(destination / platform).as_posix()}")
 
 
-def complete_package_run(shell: str, run: Path) -> bool:
+def validate_platform_checksums(directory: Path, manifest: Path) -> None:
+    if directory.is_symlink() or manifest.is_symlink() or not manifest.is_file():
+        raise ValueError(f"Missing regular checksum manifest: {manifest}")
+    lines = manifest.read_text(encoding="utf-8").splitlines()
+    if not lines:
+        raise ValueError(f"Empty checksum manifest: {manifest}")
+
+    # Tauri's macOS upload can contain both dmg/ and macos/ subdirectories.
+    files: dict[str, list[Path]] = defaultdict(list)
+    for path in directory.rglob("*"):
+        if path != manifest and path.is_file():
+            files[path.name].append(path)
+
+    seen: set[str] = set()
+    for number, line in enumerate(lines, 1):
+        match = CHECKSUM_LINE.fullmatch(line)
+        if not match:
+            raise ValueError(f"Invalid checksum entry in {manifest}:{number}")
+        expected, name = match.groups()
+        if name in seen:
+            raise ValueError(f"Duplicate checksum entry in {manifest}: {name}")
+        seen.add(name)
+        matches = files.get(name, [])
+        if len(matches) > 1:
+            raise ValueError(f"Ambiguous artifact basename in {directory}: {name}")
+        if not matches or matches[0].is_symlink() or not matches[0].stat().st_size:
+            raise ValueError(f"Missing or empty artifact in {directory}: {name}")
+        with matches[0].open("rb") as source:
+            actual = digest_stream(source, "sha256").hex()
+        if actual != expected.lower():
+            raise ValueError(f"Checksum mismatch for {matches[0]}")
+
+
+def validate_package_run(shell: str, run: Path) -> None:
     if run.is_symlink() or not run.is_dir():
-        return False
+        raise ValueError(f"Expected a package run directory: {run}")
+    for platform in PLATFORMS:
+        directory = run / platform
+        manifest = directory / f"{PACKAGE_NAMES[shell]}-{platform}-sha256.txt"
+        validate_platform_checksums(directory, manifest)
+
+
+def complete_package_run(shell: str, run: Path) -> bool:
     try:
-        for platform in PLATFORMS:
-            directory = run / platform
-            manifest = directory / f"{PACKAGE_NAMES[shell]}-{platform}-sha256.txt"
-            lines = manifest.read_text(encoding="utf-8").splitlines()
-            # Tauri's macOS upload can contain both dmg/ and macos/ subdirectories.
-            files = {
-                path.name
-                for path in directory.rglob("*")
-                if path != manifest and path.is_file() and path.stat().st_size
-            }
-            if not lines:
-                return False
-            for line in lines:
-                match = CHECKSUM_LINE.fullmatch(line)
-                if not match or match[1] not in files:
-                    return False
-    except (OSError, UnicodeError):
+        validate_package_run(shell, run)
+    except (OSError, ValueError):
         return False
     return True
 

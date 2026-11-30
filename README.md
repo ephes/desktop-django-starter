@@ -315,6 +315,9 @@ Pass a different branch as the first argument when needed, for example `just git
 
 For GitHub-built Tauri artifacts, use `just github-package-tauri` and then `just github-package-tauri-download-latest` once the workflow succeeds. Those helpers place artifacts under `dist/github-actions/tauri/<run-id>/`, record the last downloaded run in `dist/github-actions/tauri/latest-run.txt`, attempt to create `dist/github-actions/tauri/latest` as a symlink when the local platform allows it, and keep the same branch-selection behavior as the Electron helpers.
 
+Both download helpers verify the platform SHA-256 manifests before replacing
+a cached run. The latest-path helpers skip runs that fail the same check.
+
 Both hosted workflows currently build one architecture per platform: macOS arm64 on `macos-latest`, plus Windows x64 and Linux x64 on the hosted runners.
 
 ## Packaging, Signing, and Manual Updates

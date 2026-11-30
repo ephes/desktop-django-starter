@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Verify downloaded Electron and Tauri artifacts against their SHA-256
+  manifests before replacing cached runs or selecting the latest local run.
+
 - Keep the wrapper config write error when temporary-file cleanup also fails,
   and report the leftover temporary file path.
 

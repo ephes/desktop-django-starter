@@ -576,16 +576,16 @@ The Tauri workflow uses the same checksum pattern:
 - `desktop-django-starter-tauri-windows` plus `desktop-django-starter-tauri-windows-checksums`
 - `desktop-django-starter-tauri-linux` plus `desktop-django-starter-tauri-linux-checksums`
 
-The Electron and Tauri download recipes fail if any platform artifact or
-checksum download fails. The download-latest recipes only update the local
-latest pointer after a successful download. The helpers use `uv` to run the
-local staging script. They promote the run directory only after every upload
-has downloaded successfully. A failed retry leaves the previous run in place.
+The Electron and Tauri download recipes stage all uploads and verify each
+platform's SHA-256 manifest before replacing the cached run. Each manifest
+entry must match one file by basename within that platform, including files in
+nested Tauri directories. A failed download or verification leaves the
+previous run and latest pointer in place.
 
 The local latest-path helpers check the symlink first and the text receipt next.
 If neither points to a complete run, they choose the highest complete numeric
-run ID. A complete run has a nonempty checksum manifest and all listed files
-for each platform. Verify file digests separately before promotion or install.
+run ID. Lookup uses the same checksum verification and skips runs with
+missing, ambiguous, or mismatched artifacts.
 
 Each checksum file is a plain-text SHA-256 manifest with one line per packaged installer, updater artifact, or metadata file:
 

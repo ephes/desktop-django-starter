@@ -1,4 +1,5 @@
 import gzip
+import hashlib
 import os
 import shutil
 import sqlite3
@@ -60,6 +61,7 @@ def fake_gh(checkout):
         checkout,
         "gh",
         """
+import hashlib
 import os
 import sys
 from pathlib import Path
@@ -73,11 +75,17 @@ else:
         sys.exit(17)
     target = Path(sys.argv[7])
     target.mkdir(parents=True, exist_ok=True)
+    payload = b"new artifact"
+    fault = os.environ.get("PACKAGE_FAULT") if "-macos" in name else None
     if name.endswith("-checksums"):
         base = name.removesuffix("-checksums")
-        (target / (base + "-sha256.txt")).write_text("a" * 64 + "  " + base + chr(10))
+        digest = hashlib.sha256(payload).hexdigest()
+        (target / (base + "-sha256.txt")).write_text(digest + "  " + base + chr(10))
     else:
-        (target / name).write_text("new artifact")
+        directories = ("dmg", "macos") if fault == "duplicate" else (".",)
+        for directory in directories:
+            (target / directory).mkdir(exist_ok=True)
+            (target / directory / name).write_bytes(b"damaged" if fault == "digest" else payload)
 """,
     )
 
@@ -157,8 +165,33 @@ def seed_complete_run(run, recipe):
         if recipe.endswith("-tauri") and platform == "macos":
             artifact_dir /= "dmg"
         artifact_dir.mkdir(parents=True)
-        (artifact_dir / f"{name}.bin").write_text("example installer")
-        (platform_dir / f"{name}-sha256.txt").write_text(f"{'a' * 64}  {name}.bin\n")
+        payload = b"example installer"
+        (artifact_dir / f"{name}.bin").write_bytes(payload)
+        digest = hashlib.sha256(payload).hexdigest()
+        (platform_dir / f"{name}-sha256.txt").write_text(f"{digest}  {name}.bin\n")
+
+
+@pytest.mark.parametrize("fault", ["digest", "duplicate"])
+def test_invalid_download_keeps_verified_run(checkout, package, fake_gh, monkeypatch, fault):
+    recipe, cache = package
+    old = cache / "100"
+    seed_complete_run(old, recipe)
+    before = {p.relative_to(old): p.read_bytes() for p in old.rglob("*") if p.is_file()}
+    (cache / "latest").symlink_to("100")
+    (cache / "latest-run.txt").write_text("100\n")
+    monkeypatch.setenv("PACKAGE_FAULT", fault)
+
+    result = run_just(checkout, f"{recipe}-download-latest", "main")
+
+    assert result.returncode != 0
+    assert {"digest": "Checksum mismatch", "duplicate": "Ambiguous artifact basename"}[fault] in (
+        result.stderr
+    )
+    assert "Downloaded" not in result.stdout
+    assert {p.relative_to(old): p.read_bytes() for p in old.rglob("*") if p.is_file()} == before
+    assert (cache / "latest").readlink() == Path("100")
+    assert (cache / "latest-run.txt").read_text() == "100\n"
+    assert {p.name for p in cache.iterdir()} == {"100", "latest", "latest-run.txt"}
 
 
 def assert_latest_path(checkout, recipe, expected):
@@ -199,6 +232,17 @@ def test_latest_path_recovers_stale_pointers(checkout, package):
     for stale_id in ("999", "101", "../100", ""):
         receipt.write_text(stale_id + "\n")
         assert_latest_path(checkout, recipe, cache / "100")
+
+
+def test_latest_path_skips_run_with_bad_digest(checkout, package):
+    recipe, cache = package
+    for run_id in ("99", "100"):
+        seed_complete_run(cache / run_id, recipe)
+    (cache / "latest").symlink_to("100")
+    (cache / "latest-run.txt").write_text("100\n")
+    next((cache / "100" / "linux").glob("*.bin")).write_bytes(b"damaged installer")
+
+    assert_latest_path(checkout, recipe, cache / "99")
 
 
 def test_latest_path_reports_when_no_complete_run_exists(checkout, package):
