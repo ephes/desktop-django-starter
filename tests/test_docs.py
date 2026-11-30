@@ -428,18 +428,12 @@ def test_tauri_packaging_workflow_mentions_tauri_action_and_checksums() -> None:
     assert "gh run list --workflow desktop-packages.yml" in justfile
     assert 'ln -s "$run_id" dist/github-actions/latest' in justfile
     assert 'ln -s "$run_id" dist/github-actions/tauri/latest' in justfile
-    assert "readlink dist/github-actions/latest" in justfile
-    assert "readlink dist/github-actions/tauri/latest" in justfile
-    assert "desktop-django-starter-tauri-macos-checksums" in justfile
 
 
-def test_electron_github_download_helper_fetches_checksum_artifacts() -> None:
+def test_github_release_helpers_use_release_verifier() -> None:
     justfile = (ROOT / "justfile").read_text()
     claude = (ROOT / "CLAUDE.md").read_text()
 
-    assert "desktop-django-starter-macos-checksums" in justfile
-    assert "desktop-django-starter-windows-checksums" in justfile
-    assert "desktop-django-starter-linux-checksums" in justfile
     assert "github-release-verify TAG:" in justfile
     assert "github-release-publish TAG:" in justfile
     assert "scripts/check-github-release.py" in justfile

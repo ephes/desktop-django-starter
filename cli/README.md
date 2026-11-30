@@ -156,6 +156,11 @@ package is the `cli/` subproject. Use `just cli-build` or `just cli-publish`
 instead of the root `just build` recipe for `uvx desktop-django-starter ...`
 releases.
 
+`just cli-build` builds in a temporary directory and checks that the wheel and
+source archive form a readable distribution pair before replacing `cli/dist/`.
+If the build or archive checks fail, the previous distributions remain
+available in `cli/dist/` for local installs.
+
 Wheel and sdist builds reject an incomplete staged bundle before producing an
 archive, using the same `src/dds/asset_inventory.txt` manifest as sync and doctor.
 Directories do not satisfy required files; the diagnostic lists up to eight
