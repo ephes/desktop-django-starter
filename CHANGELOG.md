@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Preserve the runtime preflight error when closing a directory also fails and
+  report the close failure alongside it.
+
 - Report checksum directory close failures separately and preserve the
   successful publication receipt after a completed directory sync.
 

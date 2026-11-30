@@ -21,14 +21,25 @@ function preflightRuntime(rootPath, { maxEntries = 200000, maxBytes = 2 * 1024 *
         throw new Error(`Directory target outside runtime: ${entryPath} -> ${realPath}`);
       }
       if (ancestors.has(realPath)) throw new Error(`Directory symlink cycle in staged runtime: ${entryPath}`);
-      ancestors.add(realPath);
       const directory = fs.opendirSync(realPath);
+      ancestors.add(realPath);
+      let traversalError;
       try {
         let entry;
         while ((entry = directory.readSync()) !== null) visit(path.join(realPath, entry.name), depth + 1);
+      } catch (error) {
+        traversalError = error;
+        throw error;
       } finally {
-        directory.closeSync();
-        ancestors.delete(realPath);
+        try {
+          directory.closeSync();
+        } catch (closeError) {
+          if (!traversalError) throw closeError;
+          (traversalError.cleanupErrors ??= []).push({ path: realPath, error: closeError });
+          traversalError.message += ` Failed to close runtime directory ${realPath}: ${closeError.message}`;
+        } finally {
+          ancestors.delete(realPath);
+        }
       }
     } else if (stats.isFile()) {
       bytes += stats.size;

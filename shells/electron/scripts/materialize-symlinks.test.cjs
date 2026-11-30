@@ -199,6 +199,50 @@ for (const kind of ['self', 'parent', 'external', 'entries', 'bytes']) {
   }));
 }
 
+for (const maxBytes of [1, 100]) {
+  test(`materialization preflight reports close failure with a ${maxBytes}-byte budget`, t => withTempRoot(root => {
+    const bundle = path.join(root, 'bundle');
+    const lib = path.join(bundle, 'lib');
+    const library = path.join(lib, 'library');
+    const link = path.join(bundle, 'a-library');
+    const empty = path.join(root, 'empty');
+    fs.mkdirSync(lib, { recursive: true });
+    fs.writeFileSync(library, 'library');
+    fs.writeFileSync(empty, '');
+    fs.symlinkSync(empty, link, 'file');
+
+    const open = fs.opendirSync;
+    const libPath = fs.realpathSync(lib);
+    const closeError = new Error('injected directory close failure');
+    const closed = [];
+    t.mock.method(fs, 'opendirSync', directoryPath => {
+      const directory = open(directoryPath);
+      const close = directory.closeSync.bind(directory);
+      directory.closeSync = () => {
+        closed.push(directoryPath);
+        close();
+        if (directoryPath === libPath) throw closeError;
+      };
+      return directory;
+    });
+
+    assert.throws(() => materializeSymlinks(bundle, { maxBytes }), error => {
+      if (maxBytes === 1) {
+        assert.match(error.message, /^Runtime materialization byte budget exceeded\./);
+        assert.match(error.message, /injected directory close failure/);
+        assert.deepEqual(error.cleanupErrors, [{ path: libPath, error: closeError }]);
+      } else {
+        assert.equal(error, closeError);
+      }
+      return true;
+    });
+    assert.deepEqual(closed, [libPath, fs.realpathSync(bundle)]);
+    assert.deepEqual(fs.readdirSync(bundle).sort(), ['a-library', 'lib']);
+    assert.equal(fs.readlinkSync(link), empty);
+    assert.equal(fs.readFileSync(library, 'utf8'), 'library');
+  }));
+}
+
 for (const failure of ['copy', 'publish', 'rollback', 'committed']) {
   test(`materialization ${failure} with failed cleanup preserves outcome and paths`, () => withTempRoot(root => {
     const target = path.join(root, 'target');

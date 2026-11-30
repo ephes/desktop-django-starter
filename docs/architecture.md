@@ -241,6 +241,10 @@ Current staged backend contract:
   Default limits are 200,000 expanded entries, 2 GiB summed file bytes and 256
   directory levels; repeated links count for each expansion. Builds use private
   source trees; concurrent mutation of a runtime during staging is unsupported.
+- Preflight keeps the traversal failure as the primary diagnostic if closing a
+  directory also fails. The diagnostic includes the affected directory and
+  records the close failure in `cleanupErrors`. A close failure by itself also
+  stops staging.
 - A materialization error preserves the original copy/publication exception and
   appends cleanup diagnostics (`cleanupErrors`, `temporaryRoot`). After successful
   replacement, cleanup failure reports `committed: true`; do not retry as though
