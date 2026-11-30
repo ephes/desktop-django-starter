@@ -3,7 +3,10 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import tarfile
+import zipfile
 from contextlib import closing
+from io import BytesIO
 from pathlib import Path
 
 import pytest
@@ -227,3 +230,94 @@ def test_clean_preserves_demo_database(checkout):
     with closing(sqlite3.connect(database)) as connection:
         assert connection.execute("SELECT name FROM demo").fetchall() == [("Synthetic pony",)]
     assert all(not output.exists() for output in outputs)
+
+
+def write_cli_distributions(directory, version):
+    directory.mkdir(parents=True)
+    stem = f"desktop_django_starter-{version}"
+    metadata = f"Metadata-Version: 2.1\nName: desktop-django-starter\nVersion: {version}\n"
+    with zipfile.ZipFile(directory / f"{stem}-py3-none-any.whl", "w") as wheel:
+        wheel.writestr("dds/__init__.py", f'VERSION = "{version}"\n')
+        wheel.writestr(f"{stem}.dist-info/METADATA", metadata)
+        wheel.writestr(f"{stem}.dist-info/WHEEL", "Wheel-Version: 1.0\nTag: py3-none-any\n")
+        wheel.writestr(f"{stem}.dist-info/RECORD", "")
+    with tarfile.open(directory / f"{stem}.tar.gz", "w:gz") as sdist:
+        payload = metadata.encode()
+        member = tarfile.TarInfo(f"{stem}/PKG-INFO")
+        member.size = len(payload)
+        sdist.addfile(member, BytesIO(payload))
+
+
+@pytest.mark.parametrize("failure", ["build-error", "missing-sdist", "broken-sdist"])
+def test_cli_build_keeps_last_valid_distributions(checkout, monkeypatch, failure):
+    cli = checkout / "cli"
+    published = cli / "dist"
+    write_cli_distributions(published, "1.0")
+    write_cli_distributions(cli / "fixtures", "2.0")
+    old = {path.name: path.read_bytes() for path in published.iterdir()}
+    monkeypatch.setenv("RECIPE_REAL_UV", shutil.which("uv"))
+    monkeypatch.setenv("CLI_BUILD_FAILURE", failure)
+    stub(
+        checkout,
+        "uv",
+        """
+import os
+import shutil
+import sys
+from pathlib import Path
+
+args = sys.argv[1:]
+if args[:2] == ["run", "python"]:
+    sys.exit(0)  # Asset sync is independent of distribution publication.
+if args[0] != "build":
+    os.execv(os.environ["RECIPE_REAL_UV"], sys.argv)
+
+assert "VIRTUAL_ENV" not in os.environ
+failure = os.environ.get("CLI_BUILD_FAILURE")
+output = Path(args[args.index("--out-dir") + 1]) if "--out-dir" in args else Path("dist")
+output.mkdir(parents=True, exist_ok=True)
+if "--no-create-gitignore" not in args:
+    (output / ".gitignore").write_text("*")
+shutil.copy(next(Path("fixtures").glob("*.whl")), output)
+if failure == "build-error":
+    sys.exit(17)
+sdist = next(Path("fixtures").glob("*.tar.gz"))
+if failure == "broken-sdist":
+    (output / sdist.name).write_text("broken archive")
+elif failure != "missing-sdist":
+    shutil.copy(sdist, output)
+""",
+    )
+
+    result = run_just(checkout, "cli-build")
+
+    assert {path.name: path.read_bytes() for path in published.iterdir()} == old
+    assert result.returncode != 0
+    target = checkout / "installed"
+    install = subprocess.run(
+        [
+            os.environ["RECIPE_REAL_UV"],
+            "pip",
+            "install",
+            "--offline",
+            "--no-deps",
+            "--target",
+            str(target),
+            str(next(published.glob("*.whl"))),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert install.returncode == 0, install.stderr
+    assert (target / "dds" / "__init__.py").read_text() == 'VERSION = "1.0"\n'
+
+    monkeypatch.delenv("CLI_BUILD_FAILURE")
+    result = run_just(checkout, "cli-build")
+
+    assert result.returncode == 0, result.stderr
+    assert {path.name: path.read_bytes() for path in published.iterdir()} == {
+        path.name: path.read_bytes() for path in (cli / "fixtures").iterdir()
+    }
+    assert set(cli.iterdir()) == {published, cli / "fixtures"}
+    assert not list(checkout.glob(".dist-*"))

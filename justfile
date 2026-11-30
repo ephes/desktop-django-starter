@@ -231,8 +231,7 @@ cli-sync-assets:
     uv run python cli/sync_assets.py
 
 cli-build: cli-sync-assets
-    rm -rf cli/dist
-    cd cli && env -u VIRTUAL_ENV uv build
+    uv run --no-project python scripts/local-artifacts.py cli-build
 
 cli-test: cli-sync-assets
     cd cli && env -u VIRTUAL_ENV uv run --with pytest python -m pytest tests/

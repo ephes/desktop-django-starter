@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep the previous CLI wheel and sdist until a new build passes archive checks.
+
 - Preserve the development database when running `just clean`.
 
 - Recover local package lookup from a dangling or incomplete latest pointer.

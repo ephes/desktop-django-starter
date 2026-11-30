@@ -1,11 +1,14 @@
 """Stage local package artifacts before replacing a published directory."""
 
 import argparse
+import os
 import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
+import zipfile
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -23,9 +26,11 @@ def package_cache(shell: str) -> Path:
 
 
 @contextmanager
-def staged_directory(destination: Path):
+def staged_directory(destination: Path, *, work_parent: Path | None = None):
     destination.parent.mkdir(parents=True, exist_ok=True)
-    work = Path(tempfile.mkdtemp(prefix=f".{destination.name}-", dir=destination.parent))
+    work = Path(
+        tempfile.mkdtemp(prefix=f".{destination.name}-", dir=work_parent or destination.parent)
+    )
     staged = work / "ready"
     previous = work / "previous"
     try:
@@ -133,6 +138,40 @@ def latest_package_run(shell: str) -> Path:
     return newest_package_run(shell)
 
 
+def validate_cli_distributions(staged: Path) -> None:
+    sdists = list(staged.glob("desktop_django_starter-*.tar.gz"))
+    if len(sdists) != 1 or len(list(staged.iterdir())) != 2:
+        raise ValueError("Expected exactly one CLI wheel and one source distribution.")
+    sdist = sdists[0]
+    stem = sdist.name.removesuffix(".tar.gz")
+    wheel = staged / f"{stem}-py3-none-any.whl"
+    with zipfile.ZipFile(wheel) as archive:
+        for name in ("METADATA", "WHEEL", "RECORD"):
+            archive.getinfo(f"{stem}.dist-info/{name}")
+        damaged = archive.testzip()
+        if damaged is not None:
+            raise ValueError(f"Damaged CLI wheel member: {damaged}")
+    with tarfile.open(sdist, mode="r:gz") as archive:
+        metadata = archive.getmember(f"{stem}/PKG-INFO")
+        if not metadata.isfile() or not metadata.size:
+            raise ValueError("Missing CLI source distribution metadata.")
+
+
+def build_cli() -> None:
+    cli = Path("cli")
+    env = os.environ.copy()
+    env.pop("VIRTUAL_ENV", None)
+    # Keep the publication stage outside the CLI source archive.
+    with staged_directory(cli / "dist", work_parent=cli.parent) as staged:
+        subprocess.run(
+            ["uv", "build", "--no-create-gitignore", "--out-dir", str(staged.resolve())],
+            cwd=cli,
+            env=env,
+            check=True,
+        )
+        validate_cli_distributions(staged)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -141,15 +180,21 @@ def main() -> int:
     download.add_argument("run_id")
     latest = commands.add_parser("latest")
     latest.add_argument("shell", choices=PACKAGE_NAMES)
+    commands.add_parser("cli-build")
     args = parser.parse_args()
     try:
         if args.command == "download":
             download_package(args.shell, args.run_id)
-        else:
+        elif args.command == "latest":
             print(latest_package_run(args.shell).as_posix())
+        else:
+            build_cli()
     except subprocess.CalledProcessError as error:
         print(error, file=sys.stderr)
         return error.returncode
+    except (KeyError, tarfile.TarError, zipfile.BadZipFile, EOFError) as error:
+        print(f"Invalid CLI distributions: {error}", file=sys.stderr)
+        return 1
     except (OSError, ValueError) as error:
         print(error, file=sys.stderr)
         return 1
