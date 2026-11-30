@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Recover the previous staged backend before rebuilding after an interrupted
+  promotion, and refuse concurrent publishers during cutover.
+
 - Reject duplicate expected Electron assets during hosted release verification.
 
 - Sync checksum manifests before reporting success and report uncertain

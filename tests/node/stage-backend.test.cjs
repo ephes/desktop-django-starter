@@ -29,6 +29,7 @@ const path = require('node:path');
 const root = __dirname;
 const fail = process.argv[2];
 const realRename = fs.renameSync;
+const realSpawn = require('node:child_process').spawnSync;
 let failedRename = false;
 fs.renameSync = (source, dest) => {
   if (fail === 'publish' && dest === path.join(root, '.stage/backend') && !failedRename) {
@@ -36,7 +37,18 @@ fs.renameSync = (source, dest) => {
     fs.appendFileSync(path.join(root, 'trace'), 'publish\\n');
     throw new Error('injected publication failure');
   }
-  return realRename(source, dest);
+  const live = path.join(root, '.stage/backend');
+  realRename(source, dest);
+  if ((fail === 'interrupt-cutover' && source === live) ||
+      (fail === 'interrupt-published' && dest === live)) {
+    fs.appendFileSync(path.join(root, 'trace'), 'interrupted after rename\\n');
+    process.kill(process.pid, 'SIGKILL');
+  }
+  if (fail === 'concurrent-cutover' && source === live) {
+    const other = realSpawn(process.execPath, [__filename, 'download'], { encoding: 'utf8', timeout: 5000 });
+    require('node:assert/strict').match(other.stderr, /Backend publication is busy/);
+    require('node:assert/strict').equal(fs.existsSync(live), false);
+  }
 };
 require('node:child_process').spawnSync = (command, args, options = {}) => {
   const operation = args[0] === 'manage.py' ? args[1] : args.slice(0, 2).join(' ');
@@ -111,4 +123,34 @@ test('staging publishes a complete backend and preserves runtime data', () => fi
   assert.equal(fs.readFileSync(path.join(root, '.stage/runtime-data/sentinel'), 'utf8'), 'runtime-data');
   assert.equal(fs.existsSync(path.join(root, '.stage/runtime-data/build-only')), false);
   assert.deepEqual(fs.readdirSync(path.join(root, '.stage')).sort(), ['backend', 'runtime-data', 'unrelated']);
+}));
+
+function interrupt(root, point) {
+  const result = run(root, point);
+  assert.ifError(result.error);
+  assert.ok(result.signal === 'SIGKILL' || (process.platform === 'win32' && result.status !== 0));
+  assert.match(fs.readFileSync(path.join(root, 'trace'), 'utf8'), /interrupted after rename/);
+}
+
+test('staging restores the previous backend before a rebuild that fails', () => fixture(root => {
+  interrupt(root, 'interrupt-cutover');
+  assert.equal(fs.existsSync(path.join(root, '.stage/backend')), false);
+  const failed = run(root, 'download');
+  assert.equal(failed.status, 7, failed.stderr);
+  assert.equal(fs.readFileSync(path.join(root, '.stage/backend/last-success'), 'utf8'), 'old-backend');
+  assert.equal(fs.readFileSync(path.join(root, '.stage/runtime-data/sentinel'), 'utf8'), 'runtime-data');
+}));
+
+test('staging keeps the new backend when interrupted after promotion', () => fixture(root => {
+  interrupt(root, 'interrupt-published');
+  const failed = run(root, 'download');
+  assert.equal(failed.status, 7, failed.stderr);
+  assert.equal(fs.readFileSync(path.join(root, '.stage/backend/manage.py'), 'utf8'), 'new-manage');
+  assert.equal(fs.existsSync(path.join(root, '.stage/.backend-previous')), false);
+}));
+
+test('staging cannot recover while another publisher owns the cutover', () => fixture(root => {
+  const result = run(root, 'concurrent-cutover');
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(fs.readFileSync(path.join(root, '.stage/backend/manage.py'), 'utf8'), 'new-manage');
 }));

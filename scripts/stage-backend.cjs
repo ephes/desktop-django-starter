@@ -15,6 +15,8 @@ const { pruneBundledPythonRuntime } = require("./prune-bundled-python-runtime.cj
 const repoRoot = path.resolve(__dirname, "..");
 const stageRoot = path.join(repoRoot, ".stage");
 const publishedBackendRoot = path.join(stageRoot, "backend");
+const previousBackendRoot = path.join(stageRoot, ".backend-previous");
+const publisherPrefix = ".backend-publisher-";
 fs.mkdirSync(stageRoot, { recursive: true });
 const workRoot = fs.mkdtempSync(path.join(stageRoot, ".backend-build-"));
 const backendRoot = path.join(workRoot, "backend");
@@ -233,29 +235,86 @@ function runPackagedManageCommand(pythonExecutable, args) {
   });
 }
 
-// Only publication touches the previous backend. Runtime data is never replaced.
-let preserveWorkRoot = false;
+function withBackendPublisher(action) {
+  // Claim a unique name before listing contenders. Two live contenders cannot
+  // both miss each other's claim. A dead owner's name can be removed without
+  // unlinking a later contender's claim.
+  const claim = fs.mkdtempSync(path.join(stageRoot, `${publisherPrefix}${process.pid}-`));
+  try {
+    for (const entry of fs.readdirSync(stageRoot, { withFileTypes: true })) {
+      const owner = /^\.backend-publisher-([1-9]\d*)-[a-zA-Z0-9]{6}$/.exec(entry.name);
+      const contender = path.join(stageRoot, entry.name);
+      if (!owner || !entry.isDirectory() || contender === claim) {
+        continue;
+      }
+      try {
+        process.kill(Number(owner[1]), 0);
+      } catch (error) {
+        if (error.code === "ESRCH") {
+          try {
+            fs.rmdirSync(contender);
+          } catch (cleanupError) {
+            if (cleanupError.code !== "ENOENT") throw cleanupError;
+          }
+          continue;
+        }
+        if (error.code !== "EPERM") throw error;
+      }
+      throw new Error(`Backend publication is busy (PID ${owner[1]}); retry staging.`);
+    }
+    action();
+  } finally {
+    try {
+      fs.rmdirSync(claim);
+    } catch (error) {
+      process.stderr.write(`Could not remove backend publisher claim ${claim}: ${error.message}\n`);
+    }
+  }
+}
+
+function recoverBackend(retiredName) {
+  const previous = fs.lstatSync(previousBackendRoot, { throwIfNoEntry: false });
+  if (!previous) return;
+  if (!previous.isDirectory()) {
+    throw new Error(`Expected a saved backend directory at ${previousBackendRoot}.`);
+  }
+  if (fs.lstatSync(publishedBackendRoot, { throwIfNoEntry: false })) {
+    fs.renameSync(previousBackendRoot, path.join(workRoot, retiredName));
+  } else {
+    fs.renameSync(previousBackendRoot, publishedBackendRoot);
+  }
+}
+
+// The fixed backup path records the previous tree as soon as it is moved.
 function publishBackend() {
-  const previousRoot = path.join(workRoot, "previous-backend");
-  const hadPrevious = fs.existsSync(publishedBackendRoot);
+  recoverBackend("superseded-backend");
+  const hadPrevious = Boolean(fs.lstatSync(publishedBackendRoot, { throwIfNoEntry: false }));
   if (hadPrevious) {
-    fs.renameSync(publishedBackendRoot, previousRoot);
+    fs.renameSync(publishedBackendRoot, previousBackendRoot);
   }
   try {
     fs.renameSync(backendRoot, publishedBackendRoot);
   } catch (error) {
     if (hadPrevious) {
       try {
-        fs.renameSync(previousRoot, publishedBackendRoot);
+        fs.renameSync(previousBackendRoot, publishedBackendRoot);
       } catch (restoreError) {
-        preserveWorkRoot = true;
         throw new Error(
-          `Backend publication and rollback failed; previous backend kept at ${previousRoot}.`,
-          { cause: restoreError }
+          `Backend publication failed: ${error.message} Rollback failed: ${restoreError.message} `
+          + `Previous backend kept at ${previousBackendRoot}; retry staging to recover it.`
         );
       }
     }
     throw error;
+  }
+  if (hadPrevious) {
+    try {
+      recoverBackend("previous-backend");
+    } catch (error) {
+      throw new Error(
+        `Backend promoted at ${publishedBackendRoot}, but could not retire ${previousBackendRoot}: ${error.message}`
+      );
+    }
   }
 }
 
@@ -276,19 +335,18 @@ function validateBackend() {
 }
 
 try {
+  withBackendPublisher(() => recoverBackend("recovered-backend"));
   copyRequiredFiles();
   const bundledPython = stageBundledPythonRuntime();
   writeRuntimeManifest(backendRoot, readRuntimeInfo(bundledPython));
   installBundledPackages(bundledPython, buildWheel());
   runPackagedManageCommand(bundledPython, ["collectstatic", "--noinput"]);
   validateBackend();
-  publishBackend();
+  withBackendPublisher(publishBackend);
   process.stdout.write(`Staged backend bundle at ${publishedBackendRoot}\n`);
 } catch (error) {
   process.stderr.write(`${error.message}\n`);
   process.exitCode = error.exitCode ?? 1;
 } finally {
-  if (!preserveWorkRoot) {
-    fs.rmSync(workRoot, { recursive: true, force: true });
-  }
+  fs.rmSync(workRoot, { recursive: true, force: true });
 }

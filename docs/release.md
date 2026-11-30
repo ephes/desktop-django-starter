@@ -749,11 +749,16 @@ has copied sources, installed the bundled Python/packages, collected static
 files and passed structural validation. Builds use private build-only app data;
 `.stage/runtime-data` and unrelated `.stage` entries survive failed and successful
 rebuilds. Run staging with the packaged-like app closed, and run one build at a
-time. Publication briefly renames the old backend aside, then restores it if
-replacement fails. If rollback itself fails, the diagnostic names the private
-`previous-backend` retained for manual restoration; do not delete that tree.
-Normal failed builds remove only their own private tree. An interrupted build
-may leave a private tree; retain any previous backend it holds before cleanup.
+time. Recovery and publication share a short publisher claim in
+`.stage/.backend-publisher-*`. A live or inaccessible claim owner causes staging
+to exit with a busy diagnostic. Retry after that process exits.
+Publication briefly moves the old backend to the reserved
+`.stage/.backend-previous` directory. If replacement fails, the helper tries to
+restore it immediately. If staging stops during cutover or rollback fails, the
+next invocation restores the saved backend before building when `.stage/backend`
+is missing. When the live backend already exists, the saved copy is retired.
+An interrupted build can also leave a private `.backend-build-*` directory.
+Keep `.stage/.backend-previous` and any publisher claims in place for recovery.
 
 Symlink materialization copies the target and preserves its mode in a private
 sibling entry before replacing the link. Copy or chmod failure leaves the
