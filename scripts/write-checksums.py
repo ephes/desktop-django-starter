@@ -208,24 +208,26 @@ def main() -> int:
         replace_manifest(output, "\n".join(lines) + "\n", matches, relative_to, parent)
         # A path-based replacement needs an identity check before any directory sync.
         moved = relative_to is None and not same_directory(output.parent, parent)
-    except BaseException:
-        if directory is not None:
-            with suppress(OSError):
-                os.close(directory)
-        raise
-    if directory is not None:
-        try:
+        if directory is not None and not moved:
             try:
-                if not moved:
-                    os.fsync(directory)
-            finally:
+                os.fsync(directory)
+            except OSError as error:
+                print(
+                    f"Replaced {args.output}, but manifest durability is uncertain: {error}",
+                    file=sys.stderr,
+                )
+                return 1
+    finally:
+        if directory is not None:
+            try:
                 os.close(directory)
-        except OSError as error:
-            print(
-                f"Replaced {args.output}, but manifest durability is uncertain: {error}",
-                file=sys.stderr,
-            )
-            return 1
+            except OSError as error:
+                with suppress(OSError, ValueError):
+                    print(
+                        f"Could not close checksum destination directory for {args.output}: "
+                        f"{error}",
+                        file=sys.stderr,
+                    )
     if moved or not same_directory(output.parent, parent):
         print(
             f"Replaced manifest, but destination directory changed: {args.output}", file=sys.stderr

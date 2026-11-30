@@ -268,6 +268,67 @@ def test_sync_failure_reports_publication_state(
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX directory fsync")
+@pytest.mark.parametrize(
+    ("sync_fails", "close_fails"),
+    [(True, False), (False, True), (True, True)],
+    ids=["sync-only", "close-only", "both"],
+)
+def test_directory_sync_and_close_outcomes(
+    tmp_path, monkeypatch, capsys, checksum_script, sync_fails, close_fails
+):
+    source = tmp_path / "app.zip"
+    source.write_bytes(b"artifact")
+    output = tmp_path / "checksums.txt"
+    output.write_text("previous manifest\n")
+    expected = f"{hashlib.sha256(b'artifact').hexdigest()}  app.zip\n"
+    fsync = os.fsync
+    close = os.close
+    directory_fd = None
+    directory_closed = False
+
+    def sync(fd):
+        nonlocal directory_fd
+        if stat.S_ISDIR(os.fstat(fd).st_mode):
+            directory_fd = fd
+            assert output.read_text() == expected
+            if sync_fails:
+                raise OSError("directory sync refused")
+        fsync(fd)
+
+    def close_directory(fd):
+        nonlocal directory_fd, directory_closed
+        close(fd)
+        if fd == directory_fd:
+            directory_fd = None
+            directory_closed = True
+            if close_fails:
+                raise OSError("directory close refused")
+
+    monkeypatch.setattr(os, "fsync", sync)
+    monkeypatch.setattr(os, "close", close_directory)
+    monkeypatch.setattr(sys, "argv", [str(SCRIPT), "--glob", str(source), "--output", str(output)])
+
+    status = checksum_script.main()
+    receipt = capsys.readouterr()
+    assert directory_closed
+    assert output.read_text() == expected
+    assert status == int(sync_fails)
+    diagnostics = []
+    if sync_fails:
+        diagnostics.append(
+            f"Replaced {output}, but manifest durability is uncertain: directory sync refused"
+        )
+        assert not receipt.out
+    else:
+        assert receipt.out == f"Wrote {output} for 1 artifact(s)\n"
+    if close_fails:
+        diagnostics.append(
+            f"Could not close checksum destination directory for {output}: directory close refused"
+        )
+    assert receipt.err.splitlines() == diagnostics
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX directory fsync")
 @pytest.mark.parametrize("relative_replace", [True, False])
 def test_parent_exchange_after_replace(
     tmp_path, monkeypatch, capsys, checksum_script, relative_replace
