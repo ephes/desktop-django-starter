@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Keep the wrapper config write error when temporary-file cleanup also fails,
+  and report the leftover temporary file path.
+
 - Preserve the primary backend build error if scratch cleanup fails, and report
   the live backend when cleanup fails after promotion.
 
@@ -15,6 +18,7 @@
   durability if the destination directory sync fails after replacement.
 
 - Keep the previous CLI wheel and sdist until a new build passes archive checks.
+  Validate the full source tar and its gzip trailer before replacing either artifact.
 
 - Preserve the development database when running `just clean`.
 

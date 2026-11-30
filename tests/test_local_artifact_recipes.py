@@ -1,3 +1,4 @@
+import gzip
 import os
 import shutil
 import sqlite3
@@ -246,14 +247,36 @@ def write_cli_distributions(directory, version):
         member = tarfile.TarInfo(f"{stem}/PKG-INFO")
         member.size = len(payload)
         sdist.addfile(member, BytesIO(payload))
+        payload = b"version = '" + version.encode() + b"'\n"
+        member = tarfile.TarInfo(f"{stem}/src/dds/__init__.py")
+        member.size = len(payload)
+        sdist.addfile(member, BytesIO(payload))
 
 
-@pytest.mark.parametrize("failure", ["build-error", "missing-sdist", "broken-sdist"])
+@pytest.mark.parametrize(
+    "failure",
+    ["build-error", "missing-sdist", "broken-sdist", "truncated-member", "bad-header", "bad-crc"],
+)
 def test_cli_build_keeps_last_valid_distributions(checkout, monkeypatch, failure):
     cli = checkout / "cli"
     published = cli / "dist"
     write_cli_distributions(published, "1.0")
     write_cli_distributions(cli / "fixtures", "2.0")
+    sdist = next((cli / "fixtures").glob("*.tar.gz"))
+    complete_sdist = sdist.read_bytes()
+    if failure in {"truncated-member", "bad-header"}:
+        with tarfile.open(sdist, "r:gz") as archive:
+            late_member = archive.getmembers()[-1]
+        raw_tar = gzip.decompress(complete_sdist)
+        if failure == "truncated-member":
+            raw_tar = raw_tar[: late_member.offset_data + late_member.size - 1]
+        else:
+            raw_tar = raw_tar[: late_member.offset] + b"X" + raw_tar[late_member.offset + 1 :]
+        sdist.write_bytes(gzip.compress(raw_tar))
+    elif failure == "bad-crc":
+        broken_sdist = bytearray(complete_sdist)
+        broken_sdist[-8] ^= 1  # The gzip trailer starts with the CRC32.
+        sdist.write_bytes(broken_sdist)
     old = {path.name: path.read_bytes() for path in published.iterdir()}
     monkeypatch.setenv("RECIPE_REAL_UV", shutil.which("uv"))
     monkeypatch.setenv("CLI_BUILD_FAILURE", failure)
@@ -312,6 +335,7 @@ elif failure != "missing-sdist":
     assert install.returncode == 0, install.stderr
     assert (target / "dds" / "__init__.py").read_text() == 'VERSION = "1.0"\n'
 
+    sdist.write_bytes(complete_sdist)
     monkeypatch.delenv("CLI_BUILD_FAILURE")
     result = run_just(checkout, "cli-build")
 

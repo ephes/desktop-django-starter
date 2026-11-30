@@ -215,6 +215,43 @@ def test_failed_save_cleans_temporary_file(tmp_path, monkeypatch, failure):
     assert list(tmp_path.iterdir()) == [destination]
 
 
+def test_failed_save_preserves_write_error_when_stage_cleanup_fails(tmp_path, monkeypatch):
+    destination = tmp_path / "config.toml"
+    original = WrapperConfig("codex", "original")
+    save_wrapper_config(original, destination)
+    publication_error = PermissionError("replacement denied")
+    attempts = []
+    cleanup_attempts = []
+    original_unlink = Path.unlink
+
+    def fail_replace(source, target):
+        attempts.append(source)
+        assert target == destination
+        raise publication_error
+
+    def fail_stage_unlink(path, *args, **kwargs):
+        if path == attempts[0]:
+            cleanup_attempts.append(path)
+            raise PermissionError("cleanup denied")
+        return original_unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(config_module, "_SHARING_RETRY_DELAYS", (0, 0))
+    monkeypatch.setattr(Path, "replace", fail_replace)
+    monkeypatch.setattr(Path, "unlink", fail_stage_unlink)
+
+    with pytest.raises(ConfigError, match="Could not write .*replacement denied") as caught:
+        save_wrapper_config(WrapperConfig("pi", "replacement"), destination)
+
+    stage = attempts[0]
+    assert attempts == [stage] * 3
+    assert cleanup_attempts == [stage]
+    assert caught.value.__cause__ is publication_error
+    assert str(stage) in str(caught.value)
+    assert "cleanup denied" in str(caught.value)
+    assert stage.is_file()
+    assert load_wrapper_config(destination) == original
+
+
 @pytest.mark.parametrize(
     ("value", "expected"),
     [
