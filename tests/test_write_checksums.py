@@ -186,24 +186,25 @@ def test_publication_error_survives_stage_cleanup_failure(
     publication_error = PermissionError("replacement refused")
     retained = []
 
-    def fail_replace(source_path, output_path):
-        assert output_path == output.resolve()
+    def fail_replace(source_path, output_path, *, src_dir_fd, dst_dir_fd):
+        assert src_dir_fd == dst_dir_fd
+        assert tmp_path.resolve() / output_path == output.resolve()
         retained.append(source_path)
         raise publication_error
 
-    def fail_unlink(path, *, missing_ok=False):
+    def fail_unlink(path, *, dir_fd):
         assert retained == [path]
         raise PermissionError("cleanup refused")
 
     monkeypatch.setattr(checksum_script.os, "replace", fail_replace)
-    monkeypatch.setattr(Path, "unlink", fail_unlink)
+    monkeypatch.setattr(checksum_script.os, "unlink", fail_unlink)
     monkeypatch.setattr(sys, "argv", [str(SCRIPT), "--glob", str(source), "--output", str(output)])
 
     with pytest.raises(PermissionError) as raised:
         checksum_script.main()
     assert raised.value is publication_error
     assert output.read_bytes() == b"previous manifest\n"
-    assert retained[0].is_file()
+    assert (tmp_path / retained[0]).is_file()
     assert capsys.readouterr().err == (
         f"Could not remove checksum staging file {retained[0].name!r}.\n"
     )
@@ -214,10 +215,10 @@ def test_successful_publication_skips_stage_cleanup(tmp_path, monkeypatch, check
     source.write_bytes(b"artifact")
     output = tmp_path / "checksums.txt"
 
-    def fail_unlink(path, *, missing_ok=False):
+    def fail_unlink(path, *, dir_fd):
         pytest.fail("published stage should not be unlinked")
 
-    monkeypatch.setattr(Path, "unlink", fail_unlink)
+    monkeypatch.setattr(checksum_script.os, "unlink", fail_unlink)
     monkeypatch.setattr(sys, "argv", [str(SCRIPT), "--glob", str(source), "--output", str(output)])
 
     assert checksum_script.main() == 0
@@ -264,6 +265,145 @@ def test_sync_failure_reports_publication_state(
         assert output.read_text() == "previous manifest\n"
     assert not capsys.readouterr().out
     assert sorted(path.name for path in tmp_path.iterdir()) == ["app.zip", "checksums.txt"]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX directory fsync")
+@pytest.mark.parametrize(
+    ("sync_fails", "close_fails"),
+    [(True, False), (False, True), (True, True)],
+    ids=["sync-only", "close-only", "both"],
+)
+def test_directory_sync_and_close_outcomes(
+    tmp_path, monkeypatch, capsys, checksum_script, sync_fails, close_fails
+):
+    source = tmp_path / "app.zip"
+    source.write_bytes(b"artifact")
+    output = tmp_path / "checksums.txt"
+    output.write_text("previous manifest\n")
+    expected = f"{hashlib.sha256(b'artifact').hexdigest()}  app.zip\n"
+    fsync = os.fsync
+    close = os.close
+    directory_fd = None
+    directory_closed = False
+
+    def sync(fd):
+        nonlocal directory_fd
+        if stat.S_ISDIR(os.fstat(fd).st_mode):
+            directory_fd = fd
+            assert output.read_text() == expected
+            if sync_fails:
+                raise OSError("directory sync refused")
+        fsync(fd)
+
+    def close_directory(fd):
+        nonlocal directory_fd, directory_closed
+        close(fd)
+        if fd == directory_fd:
+            directory_fd = None
+            directory_closed = True
+            if close_fails:
+                raise OSError("directory close refused")
+
+    monkeypatch.setattr(os, "fsync", sync)
+    monkeypatch.setattr(os, "close", close_directory)
+    monkeypatch.setattr(sys, "argv", [str(SCRIPT), "--glob", str(source), "--output", str(output)])
+
+    status = checksum_script.main()
+    receipt = capsys.readouterr()
+    assert directory_closed
+    assert output.read_text() == expected
+    assert status == int(sync_fails)
+    diagnostics = []
+    if sync_fails:
+        diagnostics.append(
+            f"Replaced {output}, but manifest durability is uncertain: directory sync refused"
+        )
+        assert not receipt.out
+    else:
+        assert receipt.out == f"Wrote {output} for 1 artifact(s)\n"
+    if close_fails:
+        diagnostics.append(
+            f"Could not close checksum destination directory for {output}: directory close refused"
+        )
+    assert receipt.err.splitlines() == diagnostics
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX directory fsync")
+@pytest.mark.parametrize("relative_replace", [True, False])
+def test_parent_exchange_after_replace(
+    tmp_path, monkeypatch, capsys, checksum_script, relative_replace
+):
+    source = tmp_path / "app.zip"
+    source.write_bytes(b"artifact")
+    parent = tmp_path / "destination"
+    parent.mkdir()
+    moved = tmp_path / "moved"
+    output = parent / "checksums.txt"
+    output.write_text("previous manifest\n")
+    original_parent = parent.stat()
+    replace = os.replace
+    rename = os.rename
+    fsync = os.fsync
+    synced = []
+    if not relative_replace:
+        monkeypatch.setattr(os, "supports_dir_fd", os.supports_dir_fd - {rename})
+
+    def exchange_after_replace(src, dst, **kwargs):
+        assert (kwargs.get("dst_dir_fd") is not None) == relative_replace
+        replace(src, dst, **kwargs)
+        rename(parent, moved)
+        parent.mkdir()
+        output.write_text("other manifest\n")
+
+    def sync(fd):
+        info = os.fstat(fd)
+        if stat.S_ISDIR(info.st_mode):
+            assert os.path.samestat(info, original_parent)
+            synced.append(info.st_ino)
+        fsync(fd)
+
+    monkeypatch.setattr(os, "replace", exchange_after_replace)
+    monkeypatch.setattr(os, "fsync", sync)
+    monkeypatch.setattr(sys, "argv", [str(SCRIPT), "--glob", str(source), "--output", str(output)])
+
+    assert checksum_script.main() == 1
+    receipt = capsys.readouterr()
+    assert "destination directory changed" in receipt.err
+    assert not receipt.out
+    assert synced == ([original_parent.st_ino] if relative_replace else [])
+    assert output.read_text() == "other manifest\n"
+    assert (moved / output.name).read_text() == (
+        f"{hashlib.sha256(b'artifact').hexdigest()}  app.zip\n"
+    )
+
+
+@pytest.mark.skipif(os.rename not in os.supports_dir_fd, reason="descriptor-relative replacement")
+def test_parent_exchange_before_replace_cleans_original_stage(
+    tmp_path, monkeypatch, checksum_script
+):
+    source = tmp_path / "app.zip"
+    source.write_bytes(b"artifact")
+    parent = tmp_path / "destination"
+    parent.mkdir()
+    moved = tmp_path / "moved"
+    output = parent / "checksums.txt"
+    output.write_text("previous manifest\n")
+    fsync = os.fsync
+
+    def exchange_after_stage_sync(fd):
+        fsync(fd)
+        parent.rename(moved)
+        parent.mkdir()
+        output.write_text("other manifest\n")
+
+    monkeypatch.setattr(os, "fsync", exchange_after_stage_sync)
+    monkeypatch.setattr(sys, "argv", [str(SCRIPT), "--glob", str(source), "--output", str(output)])
+
+    with pytest.raises(SystemExit, match="destination directory changed"):
+        checksum_script.main()
+    assert output.read_text() == "other manifest\n"
+    assert (moved / output.name).read_text() == "previous manifest\n"
+    assert list(moved.iterdir()) == [moved / output.name]
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX permissions")

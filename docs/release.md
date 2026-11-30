@@ -550,10 +550,17 @@ replacing the manifest. Keep build outputs stable until this step completes. A
 detected change or hash failure preserves an existing manifest.
 Existing manifest permissions and output symlinks are preserved; new manifests use the process umask.
 The helper flushes and syncs the staged manifest before replacement. On POSIX
-it also syncs the destination directory before reporting success. If the
-directory sync fails, the new manifest remains at the output path, the helper
-reports uncertain durability, and the command exits nonzero. Windows syncs the
-manifest file before replacement.
+with descriptor-relative replacement, staging, replacement and directory sync
+all use the same open destination directory. Where descriptor-relative
+replacement is unavailable, the helper checks the directory identity around
+the path-based replacement. Windows syncs the manifest file before replacement.
+If the destination directory changes, the helper exits nonzero. When replacement
+already ran, look for the new manifest in the original directory. If directory
+sync fails after replacement, the helper reports uncertain durability and exits
+nonzero. A failure closing the directory descriptor produces a separate
+warning. After a successful sync, a close failure alone still gives the
+normal success message and zero exit status. If both fail, the sync error
+comes first and the command exits nonzero.
 If staging or replacement fails, that error remains the primary failure.
 If cleanup also fails, a separate diagnostic names the staging file left in
 the manifest's destination directory.

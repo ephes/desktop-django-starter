@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Report checksum directory close failures separately and preserve the
+  successful publication receipt after a completed directory sync.
+
+- Keep checksum staging, replacement and sync on the same destination directory
+  where supported, and report when that directory moves during publication.
+
 - Verify the wrapper wheel's `RECORD` inventory, hashes and byte lengths
   before replacing the local CLI distributions.
 
