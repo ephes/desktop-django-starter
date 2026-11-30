@@ -67,7 +67,11 @@ else:
         sys.exit(17)
     target = Path(sys.argv[7])
     target.mkdir(parents=True, exist_ok=True)
-    (target / name).write_text("new artifact")
+    if name.endswith("-checksums"):
+        base = name.removesuffix("-checksums")
+        (target / (base + "-sha256.txt")).write_text("a" * 64 + "  " + base + chr(10))
+    else:
+        (target / name).write_text("new artifact")
 """,
     )
 
@@ -119,7 +123,7 @@ def test_failed_download_keeps_published_run(checkout, package, fake_gh, monkeyp
     for platform in PLATFORMS:
         assert {p.name for p in (old / platform).iterdir()} == {
             f"{prefix}-{platform}",
-            f"{prefix}-{platform}-checksums",
+            f"{prefix}-{platform}-sha256.txt",
         }
     assert list(cache.iterdir()) == [old]
 
@@ -136,3 +140,32 @@ def test_download_latest_uses_text_receipt_without_symlinks(checkout, package, f
     result = run_just(checkout, f"{recipe}-latest-path")
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == str((cache / "100").relative_to(checkout))
+
+
+def seed_complete_run(run, recipe):
+    prefix = "desktop-django-starter" + ("-tauri" if recipe.endswith("-tauri") else "")
+    for platform in PLATFORMS:
+        platform_dir = run / platform
+        name = f"{prefix}-{platform}"
+        artifact_dir = platform_dir
+        if recipe.endswith("-tauri") and platform == "macos":
+            artifact_dir /= "dmg"
+        artifact_dir.mkdir(parents=True)
+        (artifact_dir / f"{name}.bin").write_text("example installer")
+        (platform_dir / f"{name}-sha256.txt").write_text(f"{'a' * 64}  {name}.bin\n")
+
+
+def assert_latest_path(checkout, recipe, expected):
+    result = run_just(checkout, f"{recipe}-latest-path")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == str(expected.relative_to(checkout))
+
+
+def test_latest_path_chooses_newest_complete_decimal_run(checkout, package):
+    recipe, cache = package
+    for run in ("99", "100", "999.partial", "101"):
+        seed_complete_run(cache / run, recipe)
+    next((cache / "101" / "linux").glob("*.bin")).unlink()
+    (cache / "102").symlink_to("99", target_is_directory=True)
+
+    assert_latest_path(checkout, recipe, cache / "100")

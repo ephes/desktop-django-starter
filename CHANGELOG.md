@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Find the highest complete numeric run ID when no latest pointer is available.
+
 - Stage all Electron and Tauri artifacts before replacing a cached run.
 
 - Report failed Electron and Tauri artifact downloads and keep the previous

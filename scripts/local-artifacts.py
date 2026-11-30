@@ -1,6 +1,7 @@
 """Stage local package artifacts before replacing a published directory."""
 
 import argparse
+import re
 import shutil
 import subprocess
 import sys
@@ -13,6 +14,7 @@ PACKAGE_NAMES = {
     "tauri": "desktop-django-starter-tauri",
 }
 PLATFORMS = {"macos": "macOS", "windows": "Windows", "linux": "Linux"}
+CHECKSUM_LINE = re.compile(r"[0-9a-fA-F]{64}  ([^/\\]+)")
 
 
 def package_cache(shell: str) -> Path:
@@ -79,15 +81,55 @@ def download_package(shell: str, run_id: str) -> None:
         print(f"{label + ':':8} {(destination / platform).as_posix()}")
 
 
+def complete_package_run(shell: str, run: Path) -> bool:
+    if run.is_symlink() or not run.is_dir():
+        return False
+    try:
+        for platform in PLATFORMS:
+            directory = run / platform
+            manifest = directory / f"{PACKAGE_NAMES[shell]}-{platform}-sha256.txt"
+            lines = manifest.read_text(encoding="utf-8").splitlines()
+            # Tauri's macOS upload can contain both dmg/ and macos/ subdirectories.
+            files = {
+                path.name
+                for path in directory.rglob("*")
+                if path != manifest and path.is_file() and path.stat().st_size
+            }
+            if not lines:
+                return False
+            for line in lines:
+                match = CHECKSUM_LINE.fullmatch(line)
+                if not match or match[1] not in files:
+                    return False
+    except (OSError, UnicodeError):
+        return False
+    return True
+
+
+def newest_package_run(shell: str) -> Path:
+    cache = package_cache(shell)
+    if cache.is_dir():
+        runs = (run for run in cache.iterdir() if decimal_id(run.name))
+        for run in sorted(runs, key=lambda path: (int(path.name), path.name), reverse=True):
+            if complete_package_run(shell, run):
+                return run
+    raise ValueError(f"No complete downloaded package runs found under {cache.as_posix()}.")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     download = commands.add_parser("download")
     download.add_argument("shell", choices=PACKAGE_NAMES)
     download.add_argument("run_id")
+    newest = commands.add_parser("newest")
+    newest.add_argument("shell", choices=PACKAGE_NAMES)
     args = parser.parse_args()
     try:
-        download_package(args.shell, args.run_id)
+        if args.command == "download":
+            download_package(args.shell, args.run_id)
+        else:
+            print(newest_package_run(args.shell).as_posix())
     except subprocess.CalledProcessError as error:
         print(error, file=sys.stderr)
         return error.returncode

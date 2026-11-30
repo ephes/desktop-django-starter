@@ -151,9 +151,7 @@ github-package-latest-path:
         echo "$run_dir"; \
         exit 0; \
     fi; \
-    run_dir="$(find dist/github-actions -mindepth 1 -maxdepth 1 -type d -name '[0-9]*' -print 2>/dev/null | sort | tail -n 1)"; \
-    [ -n "$run_dir" ] || { echo "No downloaded GitHub package runs found under dist/github-actions."; exit 1; }; \
-    echo "$run_dir"
+    uv run --no-project python scripts/local-artifacts.py newest electron
 
 github-package-download-latest BRANCH="":
     @set -eu; \
@@ -213,9 +211,7 @@ github-package-tauri-latest-path:
         echo "$run_dir"; \
         exit 0; \
     fi; \
-    run_dir="$(find dist/github-actions/tauri -mindepth 1 -maxdepth 1 -type d -name '[0-9]*' -print 2>/dev/null | sort | tail -n 1)"; \
-    [ -n "$run_dir" ] || { echo "No downloaded Tauri package runs found under dist/github-actions/tauri."; exit 1; }; \
-    echo "$run_dir"
+    uv run --no-project python scripts/local-artifacts.py newest tauri
 
 github-package-tauri-download-latest BRANCH="":
     @set -eu; \
