@@ -241,4 +241,4 @@ cli-publish: cli-test cli-build
     cd cli && env -u VIRTUAL_ENV uv publish dist/desktop_django_starter-*.tar.gz dist/desktop_django_starter-*-py3-none-any.whl
 
 clean:
-    rm -rf build dist docs/_build .pytest_cache .ruff_cache *.egg-info db.sqlite3 .stage shells/electron/dist shells/electron/node_modules shells/tauri/node_modules shells/tauri/src-tauri/target shells/positron/.briefcase shells/positron/.venv shells/positron/build shells/positron/dist shells/positron/linux shells/positron/logs shells/positron/macOS shells/positron/windows shells/positron/resources/app-icon.icns shells/positron/resources/app-icon.png
+    rm -rf build dist docs/_build .pytest_cache .ruff_cache *.egg-info .stage shells/electron/dist shells/electron/node_modules shells/tauri/node_modules shells/tauri/src-tauri/target shells/positron/.briefcase shells/positron/.venv shells/positron/build shells/positron/dist shells/positron/linux shells/positron/logs shells/positron/macOS shells/positron/windows shells/positron/resources/app-icon.icns shells/positron/resources/app-icon.png

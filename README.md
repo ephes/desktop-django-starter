@@ -214,6 +214,7 @@ database. It still assumes conventional Django settings and a recognizable
 ## Development
 
 - `just install`: install the local environment with `uv`
+- `just clean`: remove generated build outputs and caches while preserving the local demo database (`db.sqlite3`)
 - `just migrate`: apply the local SQLite migrations
 - `just backend-dev`: run the Django app directly on `127.0.0.1:8000`
 - `just task-worker`: run the single background task worker for `/tasks/` without Electron

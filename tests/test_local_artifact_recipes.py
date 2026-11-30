@@ -1,7 +1,9 @@
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -206,3 +208,22 @@ def test_latest_path_reports_when_no_complete_run_exists(checkout, package):
     assert result.returncode != 0
     assert not result.stdout
     assert "No complete downloaded package runs" in result.stderr
+
+
+def test_clean_preserves_demo_database(checkout):
+    database = checkout / "db.sqlite3"
+    with closing(sqlite3.connect(database)) as connection, connection:
+        connection.execute("CREATE TABLE demo (name TEXT)")
+        connection.execute("INSERT INTO demo VALUES ('Synthetic pony')")
+    outputs = [checkout / path for path in ("build", "dist", "docs/_build", ".stage")]
+    for output in outputs:
+        output.mkdir(parents=True)
+        (output / "generated.txt").write_text("build output")
+
+    result = run_just(checkout, "clean")
+
+    assert result.returncode == 0, result.stderr
+    assert database.is_file()
+    with closing(sqlite3.connect(database)) as connection:
+        assert connection.execute("SELECT name FROM demo").fetchall() == [("Synthetic pony",)]
+    assert all(not output.exists() for output in outputs)
