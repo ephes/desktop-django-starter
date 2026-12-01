@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Verify the synced checksum stage before publishing the manifest and preserve
+  any file that has replaced the staging entry during failure cleanup.
+
 - Fail runtime materialization if a directory disappears during the copy walk
   after preflight.
 

@@ -176,6 +176,39 @@ def test_hash_failure_preserves_manifest(tmp_path):
     assert sorted(p.name for p in tmp_path.iterdir()) == ["checksums.txt", "directory.zip"]
 
 
+@pytest.mark.parametrize("change", ["modify", "replace"])
+def test_refuses_stage_changed_during_final_artifact_validation(
+    tmp_path, monkeypatch, checksum_script, change
+):
+    source = tmp_path / "app.zip"
+    source.write_bytes(b"artifact")
+    output = tmp_path / "checksums.txt"
+    output.write_bytes(b"previous manifest\n")
+    replacement = tmp_path / "replacement"
+    replacement.write_bytes(b"replacement contents")
+    verify_artifact = checksum_script.verify_artifact
+    expected_stages = {}
+
+    def change_stage(path, expected):
+        verify_artifact(path, expected)
+        stages = list(tmp_path.glob(".checksums-*"))
+        if stages:
+            (stage,) = stages
+            if change == "replace":
+                replacement.replace(stage)
+                expected_stages[stage] = b"replacement contents"
+            else:
+                stage.write_bytes(b"modified contents")
+
+    monkeypatch.setattr(checksum_script, "verify_artifact", change_stage)
+    monkeypatch.setattr(sys, "argv", [str(SCRIPT), "--glob", str(source), "--output", str(output)])
+
+    with pytest.raises(SystemExit, match="Checksum staging file changed"):
+        checksum_script.main()
+    assert output.read_bytes() == b"previous manifest\n"
+    assert {stage: stage.read_bytes() for stage in tmp_path.glob(".checksums-*")} == expected_stages
+
+
 def test_publication_error_survives_stage_cleanup_failure(
     tmp_path, monkeypatch, capsys, checksum_script
 ):

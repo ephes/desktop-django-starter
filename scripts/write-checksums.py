@@ -131,7 +131,7 @@ def replace_manifest(
 ) -> None:
     destination = Path(output.name) if directory is not None else output
     stage = destination.with_name(f".checksums-{uuid4().hex}")
-    staged = False
+    owned_stage = None
 
     def open_stage(path: str, flags: int) -> int:
         return os.open(path, flags, 0o600, dir_fd=directory)
@@ -148,7 +148,7 @@ def replace_manifest(
 
     try:
         with open(stage, "x", encoding="utf-8", opener=open_stage) as handle:
-            staged = True
+            owned_stage = os.fstat(handle.fileno())
             handle.write(contents)
             handle.flush()
             if os.name == "posix":
@@ -158,18 +158,27 @@ def replace_manifest(
                     raise SystemExit(f"Checksum destination directory changed: {output.parent}")
                 stage.chmod(mode)
             os.fsync(handle.fileno())
+            synced_stage = artifact_generation(os.fstat(handle.fileno()))
         for path, info in matches:
             verify_artifact(path, info)
         if not same_directory(output.parent, parent):
             raise SystemExit(f"Checksum destination directory changed: {output.parent}")
+        try:
+            current_stage = os.stat(stage, dir_fd=directory, follow_symlinks=False)
+        except (FileNotFoundError, NotADirectoryError) as error:
+            raise SystemExit(f"Checksum staging file changed: {stage.name}") from error
+        if artifact_generation(current_stage) != synced_stage:
+            raise SystemExit(f"Checksum staging file changed: {stage.name}")
         os.replace(stage, destination, src_dir_fd=directory, dst_dir_fd=directory)
     except BaseException:
-        if staged:
+        if owned_stage is not None:
             try:
                 if directory is None and not same_directory(output.parent, parent):
                     raise OSError("Checksum destination directory changed")
                 with suppress(FileNotFoundError):
-                    os.unlink(stage, dir_fd=directory)
+                    current_stage = os.stat(stage, dir_fd=directory, follow_symlinks=False)
+                    if os.path.samestat(current_stage, owned_stage):
+                        os.unlink(stage, dir_fd=directory)
             except OSError:
                 with suppress(OSError, ValueError):
                     print(
