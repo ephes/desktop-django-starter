@@ -555,6 +555,16 @@ The helper flushes and syncs the staged manifest, then checks that the staging
 path still names the synced file generation immediately before replacement. If
 the stage has changed, the existing manifest is preserved. Failure cleanup only
 removes the staging entry if it still names the file created by the helper.
+Before cutover, the helper takes a nonblocking lock for the destination
+directory and checks that the output still has the same generation it had
+before staging. A changed output or busy lock aborts publication. Retry after
+the other publisher finishes if you still intend to replace its manifest.
+On POSIX the destination directory must support `flock`. On mounts that reject
+it (for example some NFS, CIFS or FUSE mounts) the helper exits nonzero with a
+diagnostic and keeps the existing manifest. Write the manifest to a local
+directory and copy it afterwards.
+On Windows, keep the persistent `.checksum-publication.lock` file in the
+destination directory and exclude it from manifest inputs.
 On POSIX with descriptor-relative replacement, staging, replacement and directory sync
 all use the same open destination directory. Where descriptor-relative
 replacement is unavailable, the helper checks the directory identity around
@@ -562,10 +572,12 @@ the path-based replacement. Windows syncs the manifest file before replacement.
 If the destination directory changes, the helper exits nonzero. When replacement
 already ran, look for the new manifest in the original directory. If directory
 sync fails after replacement, the helper reports uncertain durability and exits
-nonzero. A failure closing the directory descriptor produces a separate
-warning. After a successful sync, a close failure alone still gives the
-normal success message and zero exit status. If both fail, the sync error
-comes first and the command exits nonzero.
+with status `1`. A directory change after replacement also returns `1`, even
+when the diagnostic stream is unavailable. A failure closing the directory
+descriptor produces a separate warning and preserves the publication outcome.
+After successful publication, the helper flushes the success receipt to stdout.
+Exit status `3` means the manifest was installed and the success receipt could
+not be delivered. The helper also reports this on stderr when available.
 If staging or replacement fails, that error remains the primary failure.
 If cleanup also fails, a separate diagnostic names the staging file left in
 the manifest's destination directory.
