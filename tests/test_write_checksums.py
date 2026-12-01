@@ -351,6 +351,28 @@ def test_manifest_cutover_excludes_another_publisher(tmp_path, monkeypatch, chec
     assert not list(tmp_path.glob(".checksums-*"))
 
 
+@pytest.mark.skipif(os.name != "posix", reason="POSIX directory lock")
+def test_unsupported_directory_lock_preserves_manifest(tmp_path, monkeypatch, checksum_script):
+    import errno
+    import fcntl
+
+    source = tmp_path / "app.zip"
+    source.write_bytes(b"artifact")
+    output = tmp_path / "checksums.txt"
+    output.write_bytes(b"previous manifest\n")
+
+    def unsupported(fd, operation):
+        raise OSError(errno.ENOLCK, "No locks available")
+
+    monkeypatch.setattr(fcntl, "flock", unsupported)
+    monkeypatch.setattr(sys, "argv", [str(SCRIPT), "--glob", str(source), "--output", str(output)])
+
+    with pytest.raises(SystemExit, match="does not support publication locking"):
+        checksum_script.main()
+    assert output.read_bytes() == b"previous manifest\n"
+    assert not list(tmp_path.glob(".checksums-*"))
+
+
 @pytest.mark.parametrize(
     "fail_directory",
     [

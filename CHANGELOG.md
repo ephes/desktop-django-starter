@@ -6,7 +6,8 @@
   with an undeliverable receipt from a publication with uncertain durability.
 
 - Preserve checksum manifests changed during staging and serialize the final
-  generation check and replacement across concurrent publishers.
+  generation check and replacement across concurrent publishers. Destinations
+  without directory lock support fail with a clear diagnostic.
 
 - Write UTF-8 checksum manifests with LF line endings on every platform and
   refuse to publish partially written manifests.

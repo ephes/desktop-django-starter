@@ -559,6 +559,10 @@ Before cutover, the helper takes a nonblocking lock for the destination
 directory and checks that the output still has the same generation it had
 before staging. A changed output or busy lock aborts publication. Retry after
 the other publisher finishes if you still intend to replace its manifest.
+On POSIX the destination directory must support `flock`. On mounts that reject
+it (for example some NFS, CIFS or FUSE mounts) the helper exits nonzero with a
+diagnostic and keeps the existing manifest. Write the manifest to a local
+directory and copy it afterwards.
 On Windows, keep the persistent `.checksum-publication.lock` file in the
 destination directory and exclude it from manifest inputs.
 On POSIX with descriptor-relative replacement, staging, replacement and directory sync

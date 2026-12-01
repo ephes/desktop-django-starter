@@ -164,6 +164,12 @@ def publication_lock(output: Path, directory: int | None) -> Iterator[None]:
             fcntl.flock(directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as error:
             raise SystemExit(busy) from error
+        except OSError as error:
+            # NFS, CIFS and some FUSE mounts reject directory locks.
+            raise SystemExit(
+                f"Checksum destination does not support publication locking: "
+                f"{output.parent}: {error}"
+            ) from error
         # The caller closes the locked directory after syncing it.
         yield
         return
