@@ -10,7 +10,31 @@ import sys
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from pathlib import Path
+from typing import TextIO
 from uuid import uuid4
+
+RECEIPT_FAILED = 3
+
+
+def write_message(message: str, stream: TextIO | None) -> bool:
+    if stream is None:
+        return False
+    try:
+        print(message, file=stream, flush=True)
+    except (OSError, ValueError):
+        if stream is sys.__stdout__ or stream is sys.__stderr__:
+            # A second failed flush at interpreter shutdown can override the
+            # publication exit status. Send any buffered bytes to the sink.
+            with suppress(OSError, ValueError):
+                fd = stream.fileno()
+                sink = os.open(os.devnull, os.O_WRONLY)
+                if sink != fd:
+                    try:
+                        os.dup2(sink, fd)
+                    finally:
+                        os.close(sink)
+        return False
+    return True
 
 
 def artifact_generation(info: os.stat_result) -> tuple[int, ...]:
@@ -278,9 +302,9 @@ def main() -> int:
             try:
                 os.fsync(directory)
             except OSError as error:
-                print(
+                write_message(
                     f"Replaced {args.output}, but manifest durability is uncertain: {error}",
-                    file=sys.stderr,
+                    sys.stderr,
                 )
                 return 1
     finally:
@@ -288,19 +312,22 @@ def main() -> int:
             try:
                 os.close(directory)
             except OSError as error:
-                with suppress(OSError, ValueError):
-                    print(
-                        f"Could not close checksum destination directory for {args.output}: "
-                        f"{error}",
-                        file=sys.stderr,
-                    )
+                write_message(
+                    f"Could not close checksum destination directory for {args.output}: {error}",
+                    sys.stderr,
+                )
     if moved or not same_directory(output.parent, parent):
-        print(
-            f"Replaced manifest, but destination directory changed: {args.output}", file=sys.stderr
+        write_message(
+            f"Replaced manifest, but destination directory changed: {args.output}", sys.stderr
         )
         return 1
-    print(f"Wrote {args.output} for {len(matches)} artifact(s)")
-    return 0
+    if write_message(f"Wrote {args.output} for {len(matches)} artifact(s)", sys.stdout):
+        return 0
+    write_message(
+        f"Installed checksum manifest at {args.output}, but could not write the success receipt.",
+        sys.stderr,
+    )
+    return RECEIPT_FAILED
 
 
 if __name__ == "__main__":

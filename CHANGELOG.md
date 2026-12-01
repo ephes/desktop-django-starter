@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Flush checksum publication receipts and distinguish an installed manifest
+  with an undeliverable receipt from a publication with uncertain durability.
+
 - Preserve checksum manifests changed during staging and serialize the final
   generation check and replacement across concurrent publishers.
 

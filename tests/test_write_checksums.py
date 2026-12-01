@@ -1,5 +1,6 @@
 import hashlib
 import importlib.util
+import io
 import os
 import stat
 import subprocess
@@ -451,6 +452,68 @@ def test_directory_sync_and_close_outcomes(
             f"Could not close checksum destination directory for {output}: directory close refused"
         )
     assert receipt.err.splitlines() == diagnostics
+
+
+@pytest.mark.parametrize(
+    "sync_fails",
+    [False, pytest.param(True, marks=pytest.mark.skipif(os.name != "posix", reason="POSIX fsync"))],
+    ids=["success-receipt", "durability-diagnostic"],
+)
+def test_closed_stream_preserves_manifest_outcome(
+    tmp_path, monkeypatch, capsys, checksum_script, sync_fails
+):
+    source = tmp_path / "app.zip"
+    source.write_bytes(b"artifact")
+    output = tmp_path / "checksums.txt"
+    expected = f"{hashlib.sha256(b'artifact').hexdigest()}  app.zip\n"
+    fsync = os.fsync
+
+    def sync(fd):
+        if sync_fails and stat.S_ISDIR(os.fstat(fd).st_mode):
+            raise OSError("directory sync refused")
+        fsync(fd)
+
+    class ClosedOnFlush(io.StringIO):
+        flush_attempted = False
+
+        def flush(self):
+            self.flush_attempted = True
+            assert output.read_text() == expected
+            raise BrokenPipeError("closed reader")
+
+    stream = ClosedOnFlush()
+    monkeypatch.setattr(sys, "stderr" if sync_fails else "stdout", stream)
+    monkeypatch.setattr(os, "fsync", sync)
+    monkeypatch.setattr(sys, "argv", [str(SCRIPT), "--glob", str(source), "--output", str(output)])
+
+    assert checksum_script.main() == (1 if sync_fails else 3)
+    assert stream.flush_attempted
+    assert output.read_text() == expected
+    receipt = capsys.readouterr()
+    assert not receipt.out
+    if sync_fails:
+        assert "manifest durability is uncertain" in stream.getvalue()
+    else:
+        assert "could not write the success receipt" in receipt.err
+
+
+def test_broken_stdout_pipe_retains_receipt_exit_status(tmp_path):
+    source = tmp_path / "app.zip"
+    source.write_bytes(b"artifact")
+    output = tmp_path / "checksums.txt"
+    reader, writer = os.pipe()
+    os.close(reader)
+    with os.fdopen(writer, "wb") as stdout:
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT), "--glob", str(source), "--output", str(output)],
+            stdout=stdout,
+            stderr=subprocess.PIPE,
+            timeout=15,
+        )
+
+    assert result.returncode == 3, result.stderr
+    assert b"could not write the success receipt" in result.stderr
+    assert output.read_text() == f"{hashlib.sha256(b'artifact').hexdigest()}  app.zip\n"
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX directory fsync")

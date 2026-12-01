@@ -568,10 +568,12 @@ the path-based replacement. Windows syncs the manifest file before replacement.
 If the destination directory changes, the helper exits nonzero. When replacement
 already ran, look for the new manifest in the original directory. If directory
 sync fails after replacement, the helper reports uncertain durability and exits
-nonzero. A failure closing the directory descriptor produces a separate
-warning. After a successful sync, a close failure alone still gives the
-normal success message and zero exit status. If both fail, the sync error
-comes first and the command exits nonzero.
+with status `1`. A directory change after replacement also returns `1`, even
+when the diagnostic stream is unavailable. A failure closing the directory
+descriptor produces a separate warning and preserves the publication outcome.
+After successful publication, the helper flushes the success receipt to stdout.
+Exit status `3` means the manifest was installed and the success receipt could
+not be delivered. The helper also reports this on stderr when available.
 If staging or replacement fails, that error remains the primary failure.
 If cleanup also fails, a separate diagnostic names the staging file left in
 the manifest's destination directory.
