@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Preserve checksum manifests changed during staging and serialize the final
+  generation check and replacement across concurrent publishers.
+
 - Write UTF-8 checksum manifests with LF line endings on every platform and
   refuse to publish partially written manifests.
 

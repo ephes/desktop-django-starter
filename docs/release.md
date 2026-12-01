@@ -555,6 +555,12 @@ The helper flushes and syncs the staged manifest, then checks that the staging
 path still names the synced file generation immediately before replacement. If
 the stage has changed, the existing manifest is preserved. Failure cleanup only
 removes the staging entry if it still names the file created by the helper.
+Before cutover, the helper takes a nonblocking lock for the destination
+directory and checks that the output still has the same generation it had
+before staging. A changed output or busy lock aborts publication. Retry after
+the other publisher finishes if you still intend to replace its manifest.
+On Windows, keep the persistent `.checksum-publication.lock` file in the
+destination directory and exclude it from manifest inputs.
 On POSIX with descriptor-relative replacement, staging, replacement and directory sync
 all use the same open destination directory. Where descriptor-relative
 replacement is unavailable, the helper checks the directory identity around

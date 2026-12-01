@@ -23,7 +23,7 @@ def run_manifest(output, *patterns):
     args = [sys.executable, str(SCRIPT), "--output", str(output)]
     for pattern in patterns:
         args.extend(["--glob", str(pattern)])
-    return subprocess.run(args, capture_output=True, text=True)
+    return subprocess.run(args, capture_output=True, text=True, timeout=15)
 
 
 @pytest.mark.parametrize("alias", ["direct", "symlink", "hardlink"])
@@ -300,6 +300,54 @@ def test_successful_publication_skips_stage_cleanup(tmp_path, monkeypatch, check
 
     assert checksum_script.main() == 0
     assert output.read_text() == f"{hashlib.sha256(b'artifact').hexdigest()}  app.zip\n"
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_refuses_manifest_published_while_staging(tmp_path, monkeypatch, checksum_script, existing):
+    source = tmp_path / "old.zip"
+    source.write_bytes(b"old")
+    newer = tmp_path / "new.zip"
+    newer.write_bytes(b"new")
+    output = tmp_path / "checksums.txt"
+    if existing:
+        output.write_bytes(b"previous manifest\n")
+    fsync = os.fsync
+
+    def publish_after_stage_sync(fd):
+        fsync(fd)
+        if stat.S_ISREG(os.fstat(fd).st_mode):
+            result = run_manifest(output, newer)
+            assert result.returncode == 0, result.stderr
+
+    monkeypatch.setattr(os, "fsync", publish_after_stage_sync)
+    monkeypatch.setattr(sys, "argv", [str(SCRIPT), "--glob", str(source), "--output", str(output)])
+
+    with pytest.raises(SystemExit, match="Checksum manifest changed"):
+        checksum_script.main()
+    assert output.read_text() == f"{hashlib.sha256(b'new').hexdigest()}  new.zip\n"
+    assert not list(tmp_path.glob(".checksums-*"))
+
+
+def test_manifest_cutover_excludes_another_publisher(tmp_path, monkeypatch, checksum_script):
+    source = tmp_path / "app.zip"
+    source.write_bytes(b"artifact")
+    newer = tmp_path / "new.zip"
+    newer.write_bytes(b"new")
+    output = tmp_path / "checksums.txt"
+    replace = os.replace
+
+    def publish_during_replace(src, dst, **kwargs):
+        result = run_manifest(output, newer)
+        assert result.returncode != 0
+        assert "Checksum publication is busy" in result.stderr
+        replace(src, dst, **kwargs)
+
+    monkeypatch.setattr(os, "replace", publish_during_replace)
+    monkeypatch.setattr(sys, "argv", [str(SCRIPT), "--glob", str(source), "--output", str(output)])
+
+    assert checksum_script.main() == 0
+    assert output.read_text() == f"{hashlib.sha256(b'artifact').hexdigest()}  app.zip\n"
+    assert not list(tmp_path.glob(".checksums-*"))
 
 
 @pytest.mark.parametrize(
