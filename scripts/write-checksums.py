@@ -124,14 +124,14 @@ def same_directory(path: Path, expected: os.stat_result) -> bool:
 
 def replace_manifest(
     output: Path,
-    contents: str,
+    contents: bytes,
     matches: list[tuple[Path, os.stat_result]],
     directory: int | None,
     parent: os.stat_result,
 ) -> None:
     destination = Path(output.name) if directory is not None else output
     stage = destination.with_name(f".checksums-{uuid4().hex}")
-    staged = False
+    owned_stage = None
 
     def open_stage(path: str, flags: int) -> int:
         return os.open(path, flags, 0o600, dir_fd=directory)
@@ -147,9 +147,10 @@ def replace_manifest(
         mode = 0o666 & ~creation_mask
 
     try:
-        with open(stage, "x", encoding="utf-8", opener=open_stage) as handle:
-            staged = True
-            handle.write(contents)
+        with open(stage, "xb", opener=open_stage) as handle:
+            owned_stage = os.fstat(handle.fileno())
+            if handle.write(contents) != len(contents):
+                raise OSError(f"Short write for checksum staging file: {stage.name}")
             handle.flush()
             if os.name == "posix":
                 os.fchmod(handle.fileno(), mode)
@@ -158,18 +159,27 @@ def replace_manifest(
                     raise SystemExit(f"Checksum destination directory changed: {output.parent}")
                 stage.chmod(mode)
             os.fsync(handle.fileno())
+            synced_stage = artifact_generation(os.fstat(handle.fileno()))
         for path, info in matches:
             verify_artifact(path, info)
         if not same_directory(output.parent, parent):
             raise SystemExit(f"Checksum destination directory changed: {output.parent}")
+        try:
+            current_stage = os.stat(stage, dir_fd=directory, follow_symlinks=False)
+        except (FileNotFoundError, NotADirectoryError) as error:
+            raise SystemExit(f"Checksum staging file changed: {stage.name}") from error
+        if artifact_generation(current_stage) != synced_stage:
+            raise SystemExit(f"Checksum staging file changed: {stage.name}")
         os.replace(stage, destination, src_dir_fd=directory, dst_dir_fd=directory)
     except BaseException:
-        if staged:
+        if owned_stage is not None:
             try:
                 if directory is None and not same_directory(output.parent, parent):
                     raise OSError("Checksum destination directory changed")
                 with suppress(FileNotFoundError):
-                    os.unlink(stage, dir_fd=directory)
+                    current_stage = os.stat(stage, dir_fd=directory, follow_symlinks=False)
+                    if os.path.samestat(current_stage, owned_stage):
+                        os.unlink(stage, dir_fd=directory)
             except OSError:
                 with suppress(OSError, ValueError):
                     print(
@@ -205,7 +215,8 @@ def main() -> int:
     relative_to = directory if os.rename in os.supports_dir_fd else None
     try:
         parent = os.fstat(directory) if directory is not None else output.parent.stat()
-        replace_manifest(output, "\n".join(lines) + "\n", matches, relative_to, parent)
+        contents = ("\n".join(lines) + "\n").encode("utf-8")
+        replace_manifest(output, contents, matches, relative_to, parent)
         # A path-based replacement needs an identity check before any directory sync.
         moved = relative_to is None and not same_directory(output.parent, parent)
         if directory is not None and not moved:

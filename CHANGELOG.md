@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Write UTF-8 checksum manifests with LF line endings on every platform and
+  refuse to publish partially written manifests.
+
+- Verify the synced checksum stage before publishing the manifest and preserve
+  any file that has replaced the staging entry during failure cleanup.
+
 - Fail runtime materialization if a directory disappears during the copy walk
   after preflight.
 
