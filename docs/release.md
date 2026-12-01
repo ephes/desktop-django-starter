@@ -549,11 +549,13 @@ any symlink used in the manifest, still identifies the hashed generation before
 replacing the manifest. Keep build outputs stable until this step completes. A
 detected change or hash failure preserves an existing manifest.
 Existing manifest permissions and output symlinks are preserved; new manifests use the process umask.
+Manifests use UTF-8 bytes with LF line endings on every platform. A short write
+to the staging file aborts publication and preserves the existing manifest.
 The helper flushes and syncs the staged manifest, then checks that the staging
 path still names the synced file generation immediately before replacement. If
 the stage has changed, the existing manifest is preserved. Failure cleanup only
-removes the staging entry if it still names the file created by the helper. On POSIX
-with descriptor-relative replacement, staging, replacement and directory sync
+removes the staging entry if it still names the file created by the helper.
+On POSIX with descriptor-relative replacement, staging, replacement and directory sync
 all use the same open destination directory. Where descriptor-relative
 replacement is unavailable, the helper checks the directory identity around
 the path-based replacement. Windows syncs the manifest file before replacement.

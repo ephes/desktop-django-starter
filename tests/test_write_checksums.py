@@ -69,6 +69,50 @@ def test_normal_manifest_is_verifiable_and_deterministic(tmp_path):
     ]
 
 
+@pytest.mark.parametrize("default_newline", [None, "\r\n"], ids=["native", "windows"])
+def test_manifest_uses_exact_utf8_lf_bytes(tmp_path, monkeypatch, checksum_script, default_newline):
+    names = ("app.dmg", "büro.zip")
+    for name in names:
+        (tmp_path / name).write_bytes(b"artifact")
+    output = tmp_path / "checksums.txt"
+    expected = "".join(f"{hashlib.sha256(b'artifact').hexdigest()}  {name}\n" for name in names)
+
+    def open_with_platform_newline(path, mode, **kwargs):
+        if "x" in mode and "b" not in mode and kwargs.get("newline") is None:
+            kwargs["newline"] = default_newline
+        return open(path, mode, **kwargs)
+
+    monkeypatch.setattr(checksum_script, "open", open_with_platform_newline, raising=False)
+    monkeypatch.setattr(
+        sys, "argv", [str(SCRIPT), "--glob", str(tmp_path / "*.*"), "--output", str(output)]
+    )
+
+    assert checksum_script.main() == 0
+    assert output.read_bytes() == expected.encode("utf-8")
+
+
+def test_short_stage_write_preserves_manifest(tmp_path, monkeypatch, checksum_script):
+    source = tmp_path / "app.zip"
+    source.write_bytes(b"artifact")
+    output = tmp_path / "checksums.txt"
+    output.write_bytes(b"previous manifest\n")
+
+    def open_with_short_stage_write(path, mode, **kwargs):
+        handle = open(path, mode, **kwargs)
+        if "x" in mode:
+            write = handle.write
+            handle.write = lambda data: write(data[:-1])
+        return handle
+
+    monkeypatch.setattr(checksum_script, "open", open_with_short_stage_write, raising=False)
+    monkeypatch.setattr(sys, "argv", [str(SCRIPT), "--glob", str(source), "--output", str(output)])
+
+    with pytest.raises(OSError, match="Short write for checksum staging file"):
+        checksum_script.main()
+    assert output.read_bytes() == b"previous manifest\n"
+    assert not list(tmp_path.glob(".checksums-*"))
+
+
 def test_stable_artifact_symlink_keeps_its_manifest_name(tmp_path):
     source = tmp_path / "app.zip"
     source.write_bytes(b"artifact")
@@ -281,7 +325,7 @@ def test_sync_failure_reports_publication_state(
             assert output.read_text() == expected
             raise OSError("directory sync refused")
         assert output.read_text() == "previous manifest\n"
-        assert os.fstat(descriptor).st_size == len(expected.replace("\n", os.linesep))
+        assert os.fstat(descriptor).st_size == len(expected.encode("utf-8"))
         if not fail_directory:
             raise OSError("staged sync refused")
 
