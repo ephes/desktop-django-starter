@@ -1,5 +1,6 @@
 const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, shell } = require("electron");
 const { autoUpdater } = require("electron-updater");
+const { isUtf8 } = require("node:buffer");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const http = require("node:http");
@@ -275,32 +276,64 @@ function getHealthStatus(url, authToken, signal) {
 
 function getActivity(url, authToken = "") {
   return new Promise((resolve, reject) => {
+    const deadline = performance.now() + 1000;
+    const maxBytes = 16 * 1024;
+    let response;
+    let settled = false;
+    const finish = (error, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      response?.destroy();
+      request.destroy();
+      if (error) reject(error);
+      else resolve(value);
+    };
     const request = http.get(
       new URL("/desktop/activity/", url),
       { headers: buildDesktopAuthHeaders(authToken) },
-      (response) => {
-        let body = "";
-        response.setEncoding("utf8");
+      (incoming) => {
+        response = incoming;
+        const chunks = [];
+        let bytes = 0;
+        response.on("error", (error) => finish(error));
+        response.on("aborted", () => finish(new Error("Activity response was truncated.")));
+        if (response.statusCode !== 200) {
+          finish(new Error(`Activity check returned ${response.statusCode}.`));
+          return;
+        }
         response.on("data", (chunk) => {
-          body += chunk;
+          bytes += chunk.length;
+          if (bytes > maxBytes) {
+            finish(new Error("Activity response is too large."));
+            return;
+          }
+          chunks.push(chunk);
         });
         response.on("end", () => {
-          if (response.statusCode !== 200) {
-            reject(new Error(`Activity check returned ${response.statusCode}.`));
+          if (performance.now() >= deadline || !response.complete) {
+            finish(new Error("Activity response timed out or was truncated."));
+            return;
+          }
+          const body = Buffer.concat(chunks);
+          if (!isUtf8(body)) {
+            finish(new Error("Activity response is not valid UTF-8."));
             return;
           }
           try {
-            resolve(JSON.parse(body));
+            finish(null, JSON.parse(body.toString("utf8")));
           } catch (error) {
-            reject(error);
+            finish(error);
           }
         });
       }
     );
-
-    request.on("error", reject);
-    request.setTimeout(1000, () => {
-      request.destroy(new Error("Activity check timed out."));
+    const timer = setTimeout(() => finish(new Error("Activity check timed out.")), 1000);
+    request.on("error", (error) => finish(error));
+    // A 101 Switching Protocols reply bypasses the response callback.
+    request.on("upgrade", (incoming, socket) => {
+      socket.destroy();
+      finish(new Error(`Activity check returned ${incoming.statusCode}.`));
     });
   });
 }

@@ -213,6 +213,11 @@ database. It still assumes conventional Django settings and a recognizable
 
 ## Development
 
+Electron activity checks (used by the quit guard) have a one-second elapsed
+deadline and a 16 KiB raw-byte limit and reject non-200, truncated or malformed
+responses; a failed activity read keeps the existing quit fallback. Loopback
+regressions run with `npm --prefix shells/electron test`.
+
 - `just install`: install the local environment with `uv`
 - `just clean`: remove generated build outputs and caches while preserving the local demo database (`db.sqlite3`)
 - `just migrate`: apply the local SQLite migrations

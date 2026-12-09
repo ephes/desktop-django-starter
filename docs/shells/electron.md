@@ -4,6 +4,11 @@ Status: implemented as the baseline release-oriented shell in this repo.
 
 The current production-grade shell path in this repository is [`shells/electron/`](../../shells/electron/).
 
+Electron activity checks (used by the quit guard) have a one-second elapsed
+deadline and a 16 KiB raw-byte limit and reject non-200, truncated or malformed
+responses; a failed activity read keeps the existing quit fallback. Loopback
+regressions run with `npm --prefix shells/electron test`.
+
 Current responsibilities:
 
 - supervise Django and the task worker as child processes

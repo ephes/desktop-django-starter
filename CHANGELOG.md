@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Bound Electron activity checks to a one-second elapsed deadline and 16 KiB of
+  response bytes, rejecting non-200, truncated or malformed responses.
+
 - Flush checksum publication receipts and distinguish an installed manifest
   with an undeliverable receipt from a publication with uncertain durability.
 
