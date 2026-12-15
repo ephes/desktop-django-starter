@@ -592,6 +592,44 @@ That means a normal reinstall or manual update should replace the installed appl
 
 Local state is only lost if the user or administrator explicitly removes the app-data directory, or if a future installer is configured to wipe that directory.
 
+## eMudhra Security Candidate 0.1.7-rc.1
+
+`0.1.7-rc.1` is an artifact-only security rebuild of the `v0.1.6` source
+(`ab18d68`) on branch `security/emudhra-v0.1.6`; see `CHANGELOG.md` at the repository root
+for the exact changes. It was not tagged or published, and no update feed
+carries it.
+
+Build and validation record (December 15, 2026):
+
+- built from commit `70cb901` by `.github/workflows/desktop-packages.yml` with
+  `publish_release=false` (run `49507557814`); macOS app signed with the
+  Developer ID Application identity of team `9R9HGB23TM` and notarized; the DMG
+  container itself is not signed, as before
+- macOS artifact: `desktop-django-starter-macos-0.1.7-rc.1-arm64.dmg`, arm64,
+  bundle identifier `io.github.joww12.desktop-django-starter`, Electron 44.9.1,
+  bundled Python 3.14.8 (OpenSSL 3.5.9); checksums matched the workflow manifest
+- `codesign --verify --deep --strict`, `spctl -a` (Notarized Developer ID) and
+  `stapler validate` passed on the artifact and on both installed copies
+- the app tree contains no PEM/CA bundle files, no `pip` and no `ensurepip`;
+  packaged Python uses the host OS bundle (`/etc/ssl/cert.pem`)
+- isolated smoke runs of the artifact and of the installed apps exited 0 with
+  an HTTP 200 main page; app bytes and signature were identical after the runs
+  and no backend children remained
+- installed on studio and atlas (replacing `0.1.6`, rollback copies kept as
+  zip archives); `migrate --check` against copies of the real databases found
+  no pending migrations, and an item create/delete round trip worked
+
+Known limits of this candidate:
+
+- Electron 44.9.1 blocks the eight compromised eMudhra keys by SPKI in both
+  Chromium and Node, but Node's compiled-in root inventory
+  (`tls.rootCertificates`) still lists the four emSign roots (G1, G3, C1, C3);
+  later 44.x releases do not change that
+- the redirect/preload-origin hardening from main (`a233c00`) is not included
+- packaged Python TLS depends on the host CA bundle; on studio it does not
+  contain the root for some sites (for example `example.com`), which affects
+  every OpenSSL client on that host, not only this app
+
 ## Production Gaps
 
 This slice is intentionally incomplete in a few areas:
