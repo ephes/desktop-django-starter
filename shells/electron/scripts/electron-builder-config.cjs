@@ -184,6 +184,7 @@ function buildConfig(env = process.env, detectionOptions = {}) {
       "scripts/auth-token.cjs",
       "scripts/bundled-python.cjs",
       "scripts/process-exit-policy.cjs",
+      "scripts/smoke-profile.cjs",
       "scripts/window-guards.cjs",
       "scripts/updates.cjs",
       "assets/icons/app-icon.png",

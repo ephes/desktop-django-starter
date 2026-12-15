@@ -10,7 +10,10 @@ const {
   writeRuntimeManifest
 } = require("./bundled-python.cjs");
 const { materializeSymlinks } = require("./materialize-symlinks.cjs");
-const { pruneBundledPythonRuntime } = require("./prune-bundled-python-runtime.cjs");
+const {
+  assertNoBundledPythonInstallers,
+  pruneBundledPythonRuntime
+} = require("./prune-bundled-python-runtime.cjs");
 
 const repoRoot = path.resolve(__dirname, "..");
 const stageRoot = path.join(repoRoot, ".stage");
@@ -105,7 +108,7 @@ function stageBundledPythonRuntime() {
   materializeSymlinks(path.join(backendRoot, "python"));
   const removed = pruneBundledPythonRuntime(path.join(backendRoot, "python"));
   if (removed.length > 0) {
-    process.stdout.write("Pruned bundled Python GUI artifacts:\n");
+    process.stdout.write("Pruned bundled Python GUI and installer artifacts:\n");
     for (const entry of removed) {
       process.stdout.write(`- ${entry}\n`);
     }
@@ -147,21 +150,46 @@ function buildWheel() {
   return path.join(buildRoot, wheelName);
 }
 
-function installBundledPackages(pythonExecutable, wheelPath) {
+function exportFrozenRuntimeRequirements() {
+  // Freeze the application's runtime dependencies to the committed uv.lock so
+  // a rebuild never resolves newer packages than the reviewed lock.
+  const requirementsPath = path.join(buildRoot, "runtime-requirements.txt");
   run(
     uvCommand,
     [
-      "pip",
-      "install",
-      "--python",
-      pythonExecutable,
-      "--system",
-      "--break-system-packages",
-      "--reinstall",
-      wheelPath
+      "export",
+      "--frozen",
+      "--no-dev",
+      "--no-emit-project",
+      "--format",
+      "requirements-txt",
+      "--output-file",
+      requirementsPath
     ],
     { cwd: repoRoot }
   );
+  return requirementsPath;
+}
+
+function installBundledPackages(pythonExecutable, wheelPath, requirementsPath) {
+  const target = [
+    "--python",
+    pythonExecutable,
+    "--system",
+    "--break-system-packages"
+  ];
+  run(
+    uvCommand,
+    ["pip", "install", ...target, "--require-hashes", "--requirement", requirementsPath],
+    { cwd: repoRoot }
+  );
+  // Dependencies come only from the frozen, hash-checked export above.
+  run(
+    uvCommand,
+    ["pip", "install", ...target, "--reinstall", "--no-deps", wheelPath],
+    { cwd: repoRoot }
+  );
+  run(uvCommand, ["pip", "check", "--python", pythonExecutable], { cwd: repoRoot });
 }
 
 function runPackagedManageCommand(pythonExecutable, args) {
@@ -183,7 +211,8 @@ function runPackagedManageCommand(pythonExecutable, args) {
 copyRequiredFiles();
 const bundledPython = stageBundledPythonRuntime();
 writeRuntimeManifest(backendRoot, readRuntimeInfo(bundledPython));
-installBundledPackages(bundledPython, buildWheel());
+installBundledPackages(bundledPython, buildWheel(), exportFrozenRuntimeRequirements());
+assertNoBundledPythonInstallers(path.join(backendRoot, "python"));
 runPackagedManageCommand(bundledPython, ["collectstatic", "--noinput"]);
 fs.rmSync(buildRoot, { recursive: true, force: true });
 fs.rmSync(pythonInstallRoot, { recursive: true, force: true });

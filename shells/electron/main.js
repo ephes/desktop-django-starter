@@ -21,6 +21,7 @@ const {
   getWindowOpenGuardResponse
 } = require("./scripts/window-guards.cjs");
 const { shouldShowManagedProcessExitDialog } = require("./scripts/process-exit-policy.cjs");
+const { isSmokeTest, resolveSmokeProfileDir } = require("./scripts/smoke-profile.cjs");
 const { createElectronUpdateController } = require("./scripts/updates.cjs");
 
 const HOST = "127.0.0.1";
@@ -44,6 +45,9 @@ let splashWindow = null;
 let splashShownAt = null;
 let updateInstallInProgress = false;
 const intentionallyStoppedManagedProcesses = new WeakSet();
+const smokeTest = isSmokeTest();
+let smokeExitCode = 0;
+let smokeMainResponseCode = null;
 
 function focusExistingWindow() {
   const existingWindow = mainWindow || splashWindow || BrowserWindow.getAllWindows()[0];
@@ -294,6 +298,9 @@ function getDjangoEnvironment(port, runtimeMode, backendRoot, authToken = "") {
     DESKTOP_DJANGO_BUNDLE_DIR: backendRoot,
     DESKTOP_DJANGO_HOST: HOST,
     DESKTOP_DJANGO_PORT: String(port),
+    // The bundled runtime lives inside the signed app bundle. Writing
+    // __pycache__ files there at runtime would invalidate its code signature.
+    PYTHONDONTWRITEBYTECODE: "1",
     PYTHONUNBUFFERED: "1"
   };
 
@@ -488,13 +495,22 @@ function startManagedProcess({
         return;
       }
 
-      dialog.showErrorBox(
-        exitTitle,
-        exitMessage(code, signal)
-      );
+      showFatalError(exitTitle, exitMessage(code, signal));
       app.quit();
     });
   });
+}
+
+function showFatalError(title, message) {
+  if (smokeTest) {
+    // Smoke runs are unattended: report on stderr and fail the run instead of
+    // blocking on a modal dialog.
+    smokeExitCode = 1;
+    process.stderr.write(`[smoke] ${title}: ${message}\n`);
+    return;
+  }
+
+  dialog.showErrorBox(title, message);
 }
 
 function clearManagedProcess(processName, child) {
@@ -565,7 +581,9 @@ function createSplashWindow(backendRoot) {
 
   win.once("ready-to-show", () => {
     splashShownAt = Date.now();
-    win.show();
+    if (!smokeTest) {
+      win.show();
+    }
   });
 
   win.loadFile(getSplashTemplatePath(backendRoot));
@@ -631,15 +649,35 @@ function createWindow(url, authToken) {
 
   win.once("ready-to-show", async () => {
     await waitForMinimumSplashDuration();
-    win.show();
+    if (!smokeTest) {
+      win.show();
+    }
     closeSplashWindow();
   });
 
-  win.webContents.once("did-finish-load", () => {
-    if (process.env.DESKTOP_DJANGO_SMOKE_TEST === "1") {
+  if (smokeTest) {
+    win.webContents.once("did-navigate", (_event, _url, httpResponseCode) => {
+      smokeMainResponseCode = httpResponseCode;
+    });
+    win.webContents.on("did-fail-load", (_event, errorCode, errorDescription, _url, isMainFrame) => {
+      if (!isMainFrame) {
+        return;
+      }
+      showFatalError("Smoke test failed", `Main window load failed: ${errorCode} ${errorDescription}`);
+      app.quit();
+    });
+    win.webContents.once("did-finish-load", () => {
+      if (smokeMainResponseCode !== 200) {
+        showFatalError(
+          "Smoke test failed",
+          `Main window returned HTTP ${smokeMainResponseCode}.`
+        );
+      } else {
+        process.stdout.write(`[smoke] Main window loaded with HTTP ${smokeMainResponseCode}.\n`);
+      }
       setTimeout(() => app.quit(), 750);
-    }
-  });
+    });
+  }
 
   registerDesktopAuthHeaderInjection(win, url, authToken);
   registerWindowNavigationGuards(win, url);
@@ -738,6 +776,18 @@ ipcMain.handle("desktop:open-app-data-directory", async () => {
   return { path: folderPath };
 });
 
+if (smokeTest) {
+  // Isolate smoke runs before the single-instance lock and any user-data access
+  // so they never share the real database, lock or browser session.
+  const smokeProfileDir = resolveSmokeProfileDir({
+    env: process.env,
+    realUserDataDir: app.getPath("userData")
+  });
+  app.setPath("userData", smokeProfileDir);
+  app.setPath("sessionData", smokeProfileDir);
+  process.stdout.write(`[smoke] Using isolated profile ${smokeProfileDir}\n`);
+}
+
 // Keep the packaged desktop shell single-instance so a second launch does not
 // race the backend bootstrap path and run migrations against the same SQLite DB.
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
@@ -776,7 +826,7 @@ app.whenReady()
       await bootstrap();
     } catch (error) {
       closeSplashWindow();
-      dialog.showErrorBox(
+      showFatalError(
         "Startup failed",
         error instanceof Error ? error.message : "Unknown startup failure."
       );
@@ -796,5 +846,5 @@ app.on("will-quit", async (event) => {
   } catch (_error) {
     // Continue quitting even if child-process cleanup fails.
   }
-  app.exit(0);
+  app.exit(smokeTest ? smokeExitCode : 0);
 });
