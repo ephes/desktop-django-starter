@@ -36,3 +36,16 @@ def test_electron_smoke_profile_is_isolated_before_single_instance_lock() -> Non
     assert "if (!smokeProfileReady) {\n  app.exit(1);" in runtime
     assert "Another instance holds this smoke profile; failing the run." in runtime
     assert "SMOKE_DEADLINE_MS" in runtime
+    assert "clearSmokeDeadline();" in runtime
+
+
+def test_electron_quit_during_startup_stops_one_shot_manage_commands() -> None:
+    runtime = (ROOT / "shells" / "electron" / "main.js").read_text()
+
+    assert "startupCommandProcess = child;" in runtime
+    will_quit = runtime.split('app.on("will-quit"', 1)[1]
+    assert will_quit.index("await stopManagedProcess(startupCommand);") < will_quit.index(
+        "await stopDjango();"
+    )
+    bootstrap = runtime.split("async function bootstrap()", 1)[1].split("\n}\n", 1)[0]
+    assert bootstrap.count("if (quitting) {") == 4

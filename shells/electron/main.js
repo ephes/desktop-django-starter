@@ -45,6 +45,8 @@ let mainWindow = null;
 let splashWindow = null;
 let splashShownAt = null;
 let updateInstallInProgress = false;
+let startupCommandProcess = null;
+let smokeDeadlineTimer = null;
 const intentionallyStoppedManagedProcesses = new WeakSet();
 const smokeTest = isSmokeTest();
 let smokeExitCode = 0;
@@ -385,6 +387,9 @@ function runManageCommand(args, port, runtimeMode, backendRoot, authToken) {
       env: getDjangoEnvironment(port, runtimeMode, backendRoot, authToken),
       stdio: ["ignore", "pipe", "pipe"]
     });
+    // Track one-shot startup commands (migrate, seeding) so quitting during
+    // startup stops them as well.
+    startupCommandProcess = child;
 
     let stderr = "";
 
@@ -397,8 +402,16 @@ function runManageCommand(args, port, runtimeMode, backendRoot, authToken) {
       process.stderr.write(`[django] ${chunk}`);
     });
 
-    child.on("error", reject);
+    child.on("error", (error) => {
+      if (startupCommandProcess === child) {
+        startupCommandProcess = null;
+      }
+      reject(error);
+    });
     child.on("exit", (code) => {
+      if (startupCommandProcess === child) {
+        startupCommandProcess = null;
+      }
       if (code === 0) {
         resolve();
         return;
@@ -500,6 +513,13 @@ function startManagedProcess({
       app.quit();
     });
   });
+}
+
+function clearSmokeDeadline() {
+  if (smokeDeadlineTimer) {
+    clearTimeout(smokeDeadlineTimer);
+    smokeDeadlineTimer = null;
+  }
 }
 
 function showFatalError(title, message) {
@@ -678,6 +698,7 @@ function createWindow(url, authToken) {
           `Main window returned HTTP ${smokeMainResponseCode}.`
         );
       } else {
+        clearSmokeDeadline();
         process.stdout.write(`[smoke] Main window loaded with HTTP ${smokeMainResponseCode}.\n`);
       }
       setTimeout(() => app.quit(), 750);
@@ -756,14 +777,26 @@ async function bootstrap() {
   }
 
   await runManageCommand(["migrate", "--noinput"], port, runtimeMode, backendRoot, authToken);
+  if (quitting) {
+    return;
+  }
   if (shouldSeedDemoContent) {
     await runManageCommand(["seed_demo_content"], port, runtimeMode, backendRoot, authToken);
   }
+  if (quitting) {
+    return;
+  }
   await startDjangoServer(port, runtimeMode, backendRoot, authToken);
   await waitForDjango(baseUrl, authToken);
+  if (quitting) {
+    return;
+  }
   // Start the worker only after Django is healthy so startup failures are
   // surfaced against a known-good migrated app database.
   await startTaskWorker(port, runtimeMode, backendRoot, authToken);
+  if (quitting) {
+    return;
+  }
   createWindow(baseUrl, authToken);
 }
 
@@ -823,6 +856,7 @@ app.on("second-instance", () => {
 
 app.on("before-quit", () => {
   quitting = true;
+  clearSmokeDeadline();
 });
 
 app.on("window-all-closed", () => {
@@ -843,7 +877,8 @@ app.whenReady()
     if (smokeTest) {
       // Bound the whole unattended run, including a main page that never
       // finishes loading; expiry goes through the normal quit and cleanup path.
-      setTimeout(() => {
+      smokeDeadlineTimer = setTimeout(() => {
+        smokeDeadlineTimer = null;
         showFatalError("Smoke test failed", `No successful main-window load within ${SMOKE_DEADLINE_MS}ms.`);
         app.quit();
       }, SMOKE_DEADLINE_MS);
@@ -859,6 +894,10 @@ app.whenReady()
       await bootstrap();
     } catch (error) {
       closeSplashWindow();
+      if (quitting) {
+        // A startup command stopped because the app is already quitting.
+        return;
+      }
       showFatalError(
         "Startup failed",
         error instanceof Error ? error.message : "Unknown startup failure."
@@ -874,6 +913,9 @@ app.on("will-quit", async (event) => {
 
   event.preventDefault();
   try {
+    const startupCommand = startupCommandProcess;
+    startupCommandProcess = null;
+    await stopManagedProcess(startupCommand);
     await stopTaskWorker();
     await stopDjango();
   } catch (_error) {

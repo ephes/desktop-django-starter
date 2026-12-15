@@ -8,9 +8,20 @@ function isSmokeTest(env = process.env) {
   return env.DESKTOP_DJANGO_SMOKE_TEST === "1";
 }
 
+function comparablePath(targetPath) {
+  // macOS and Windows volumes are usually case-insensitive.
+  return process.platform === "darwin" || process.platform === "win32"
+    ? targetPath.toLowerCase()
+    : targetPath;
+}
+
 function isSameOrInside(candidatePath, parentPath) {
-  const relative = path.relative(parentPath, candidatePath);
-  return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+  const relative = path.relative(comparablePath(parentPath), comparablePath(candidatePath));
+  return relative === "" || (
+    relative !== ".."
+    && !relative.startsWith(`..${path.sep}`)
+    && !path.isAbsolute(relative)
+  );
 }
 
 // Resolve symlinks and junctions so aliases cannot hide an overlap. A path
@@ -60,19 +71,33 @@ function resolveSmokeProfileDir({
 
   const requested = env.DESKTOP_DJANGO_SMOKE_PROFILE_DIR;
   if (!requested) {
-    const created = fs.mkdtempSync(path.join(tmpdir, SMOKE_PROFILE_PREFIX));
-    return assertNoOverlap(created, realUserDataDir);
+    // Never create the scratch directory inside the real profile.
+    const parent = canonicalPath(tmpdir);
+    if (isSameOrInside(parent, canonicalPath(realUserDataDir))) {
+      throw new Error("The temporary directory must not be inside the real application data directory.");
+    }
+    return assertNoOverlap(
+      fs.mkdtempSync(path.join(parent, SMOKE_PROFILE_PREFIX)),
+      realUserDataDir
+    );
   }
 
   if (!path.isAbsolute(requested)) {
     throw new Error("DESKTOP_DJANGO_SMOKE_PROFILE_DIR must be an absolute path.");
   }
 
-  // Check before creating anything, then again on the created directory in
-  // case a link appeared in between.
-  assertNoOverlap(requested, realUserDataDir);
-  fs.mkdirSync(requested, { recursive: true });
-  return assertNoOverlap(requested, realUserDataDir);
+  // An explicit profile must already exist: it is never created here, and its
+  // fully resolved location is the one that is checked and used.
+  let stats;
+  try {
+    stats = fs.statSync(requested);
+  } catch (_error) {
+    throw new Error("DESKTOP_DJANGO_SMOKE_PROFILE_DIR must name an existing directory.");
+  }
+  if (!stats.isDirectory()) {
+    throw new Error("DESKTOP_DJANGO_SMOKE_PROFILE_DIR must name an existing directory.");
+  }
+  return assertNoOverlap(fs.realpathSync.native(requested), realUserDataDir);
 }
 
 module.exports = {
