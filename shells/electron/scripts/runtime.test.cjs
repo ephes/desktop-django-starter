@@ -33,7 +33,7 @@ function runtime(dir = fs.mkdtempSync(path.join(os.tmpdir(), "dds-runtime-")), c
   };
   vm.runInNewContext(fs.readFileSync(filename, "utf8") + `
     globalThis.control = {
-      bootstrap, createWindow, prepareForUpdateInstall,
+      bootstrap, createWindow, prepareForUpdateInstall, environment: getDjangoEnvironment,
       activity: fetch => { getActivity = fetch; },
       children: (worker, django) => { taskWorkerProcess = worker; djangoProcess = django; },
       session: value => { shellSession = value; shellRecoveryConfirmed = true; },
@@ -493,4 +493,13 @@ test("packaged startup leaves existing and copied legacy databases without demo 
     });
     assert.deepEqual(copiedCommands, ["migrate", ...recoveryCommands]);
   }
+});
+
+test("packaged Python children never write bytecode into the signed bundle", () => {
+  const { control } = runtime();
+  const packaged = control.environment(12345, "packaged", "/bundle", "token");
+  assert.equal(packaged.PYTHONDONTWRITEBYTECODE, "1");
+  assert.equal(packaged.DJANGO_SETTINGS_MODULE, "desktop_django_starter.settings.packaged");
+  const development = control.environment(12345, "development", "/repo", "token");
+  assert.equal(development.PYTHONDONTWRITEBYTECODE, process.env.PYTHONDONTWRITEBYTECODE);
 });

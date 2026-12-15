@@ -10,7 +10,10 @@ const {
   writeRuntimeManifest
 } = require("./bundled-python.cjs");
 const { materializeSymlinks, preflightRuntime } = require("./materialize-symlinks.cjs");
-const { pruneBundledPythonRuntime } = require("./prune-bundled-python-runtime.cjs");
+const {
+  assertNoBundledPythonInstallers,
+  pruneBundledPythonRuntime
+} = require("./prune-bundled-python-runtime.cjs");
 
 const repoRoot = path.resolve(__dirname, "..");
 const stageRoot = path.join(repoRoot, ".stage");
@@ -126,7 +129,7 @@ function stageBundledPythonRuntime() {
   materializeSymlinks(path.join(backendRoot, "python"));
   const removed = pruneBundledPythonRuntime(path.join(backendRoot, "python"));
   if (removed.length > 0) {
-    process.stdout.write("Pruned bundled Python GUI artifacts:\n");
+    process.stdout.write("Pruned bundled Python GUI and installer artifacts:\n");
     for (const entry of removed) {
       process.stdout.write(`- ${entry}\n`);
     }
@@ -335,6 +338,8 @@ function validateBackend() {
   if (!fs.statSync(resolveBundledPythonExecutable(backendRoot)).isFile()) {
     throw new Error("Staged Python executable is not a file.");
   }
+  // Package installs must not bring pip (and its vendored CA bundle) back.
+  assertNoBundledPythonInstallers(path.join(backendRoot, "python"));
 }
 
 try {

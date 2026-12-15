@@ -376,6 +376,12 @@ function getDjangoEnvironment(port, runtimeMode, backendRoot, authToken = "") {
     PYTHONUNBUFFERED: "1"
   };
 
+  if (runtimeMode === "packaged") {
+    // The bundled runtime lives inside the signed app bundle. Writing
+    // __pycache__ files there at runtime would break its code signature.
+    environment.PYTHONDONTWRITEBYTECODE = "1";
+  }
+
   return environment;
 }
 

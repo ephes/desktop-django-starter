@@ -331,7 +331,7 @@ target-project/
 │       ├── stage-backend.cjs                # backend staging for packaged mode
 │       ├── electron-builder-config.cjs      # builder config details
 │       ├── materialize-symlinks.cjs         # portability: symlinks → copies
-│       ├── prune-bundled-python-runtime.cjs # strip tkinter/idle from bundle
+│       ├── prune-bundled-python-runtime.cjs # strip tkinter/idle/pip/ensurepip from bundle
 │       ├── auth-token.cjs, window-guards.cjs, process-exit-policy.cjs, updates.cjs
 │       ├── orphan-processes.cjs, managed-process.cjs, quit-guard.cjs  # required by main.js
 │       └── desktop_process_guard.py         # copied from the starter's scripts/;

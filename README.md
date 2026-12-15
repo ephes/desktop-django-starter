@@ -410,6 +410,8 @@ Electron and Tauri now supervise two backend commands from that staged bundle:
 
 `just packaged-stage` installs the runtime dependencies from `uv.lock` (exported with hashes and installed with `--require-hashes`), then the project wheel without dependencies, so packaged builds ship the versions CI tested. A wrapped project without a `uv.lock` falls back to resolving from the index and prints a warning. Dependencies are installed into the staged runtime under `backend/python/lib/python3.14/site-packages` on the current macOS/Linux path. On Windows, the same contract is expected to resolve inside the staged `python/` tree rather than the repo environment.
 
+Staging also removes `pip`, its entry points and metadata, and the stdlib `ensurepip` seed from the staged runtime, and fails if any of them remain after the package installs: the packaged app never installs packages at runtime, and those installers carry their own vendored CA bundles. The starter's runtime dependencies ship no CA list either, so the packaged runtime contains no CA bundle of its own; Python's `ssl` defaults are unchanged and use the host's certificates: OpenSSL's default certificate file and directory on macOS and Linux (on macOS `/etc/ssl/cert.pem`, which does not include certificates trusted only through Keychain), and the system certificate store on Windows. A wrapped project that adds `certifi` (for example through `requests`) brings its own CA list back.
+
 Packaged mode still sets a small runtime environment at launch time:
 
 - `DJANGO_SETTINGS_MODULE=desktop_django_starter.settings.packaged`
@@ -423,6 +425,7 @@ Packaged mode still sets a small runtime environment at launch time:
   `TASKS["default"]["QUEUES"]`.
 - `DESKTOP_DJANGO_APP_VERSION` for the version-isolated state directory (`state/<version>/`)
 - `DESKTOP_DJANGO_AUTH_TOKEN` for the per-session shell-to-Django token; packaged settings refuse every request when it is missing, so a shell that forgets to pass it fails closed
+- `PYTHONDONTWRITEBYTECODE=1` in the Electron shell, so migrations, demo seeding, the server and the worker never write `__pycache__` files into the signed app bundle (that would break its code signature)
 - `PYTHONUNBUFFERED=1`
 
 Packaged settings create the app-data directory owner-only (`0700` on macOS and Linux), because it holds the SQLite database and the secret key. Django's request log redacts every token member in `/desktop-auth/bootstrap/?token=...` lines, including percent-encoded names and duplicate keys, so the Tauri and Positron bootstrap URL does not end up in terminal or system logs.

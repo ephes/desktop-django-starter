@@ -31,6 +31,7 @@ Current responsibilities:
   Repeated requests share one confirmation. If both a window close and an app
   quit are pending, confirmation resumes the app quit once. Cancel clears all
   pending requests.
+- run packaged Python children (migrations, demo seeding, `runserver` and `db_worker`) with `PYTHONDONTWRITEBYTECODE=1`: the bundled runtime sits inside the signed app bundle, and runtime-written `__pycache__` files would otherwise break its code signature (`codesign --verify --strict` reports a modified sealed resource); development runs keep normal bytecode caching
 - pass `DESKTOP_DJANGO_APP_VERSION` (`app.getVersion()`) so packaged settings keep this version's database, media and cache in `state/<version>/`
 - consume the shared staged backend from `.stage/backend/`
 - package desktop artifacts with `electron-builder`

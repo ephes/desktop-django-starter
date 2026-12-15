@@ -17,10 +17,10 @@ const IGNORED_DIRS = new Set([
   "venv"
 ]);
 const STARTER_TEMPLATE_CHECKSUMS = {
-  "main.js": "b569ee9d48716abdec01fc2cc16a9de70c306d07777e0b53e95752bb747808d8",
+  "main.js": "52af6c1bab35f87a80c883f9a9eabd26a7acd6b097668e647ada10ca86cd5bd7",
   "scripts/electron-builder-config.cjs": "d273efe85f67cdffe611fd35b78cadd42457c665ebd8aec297d293b5fdb5680b",
   "scripts/launch-electron.cjs": "c383e90dc8ab279dcff53f4ba67375e17917bc7878df13a0a12e1b5244b9b0da",
-  "scripts/stage-backend.cjs": "81da91a0006be86dd42571a449deedbf0b6042f5127f68800c27d72183abfb3f",
+  "scripts/stage-backend.cjs": "de9cf1c7ea2dbc80c7634b5fa33afab5dad248f0ecd903ee3f4f206bc21fd59f",
   "scripts/bundled-python.cjs": "bec1618edaa0288e5f55318e193d0418ade06f48fcde0d13fcb08098577540fc"
 };
 
