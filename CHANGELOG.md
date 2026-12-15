@@ -6,10 +6,18 @@ described in the GitHub releases and [`docs/release.md`](docs/release.md).
 
 ## Unreleased
 
-### 0.1.7-rc.1 — eMudhra CA security candidate (artifact only, not released)
+## 0.1.7 — eMudhra CA security release
 
 Security-only rebuild of `v0.1.6` (`ab18d68`). No application, model,
-migration, template, task or user-data change.
+migration, template, task or user-data change. Same source as the
+`0.1.7-rc.1` candidate (built from `70cb901`, signed, notarized and installed
+on studio and atlas on December 15, 2026) apart from the version number,
+documentation and the CLI test isolation fix below.
+
+- CLI tests no longer read or write the real user config directories, so they
+  pass on Windows hosts with an existing config (test-only change).
+
+### Changes since 0.1.6 (first shipped as 0.1.7-rc.1)
 
 - Electron 40.8.5 → 44.9.1 (certificate SPKI blocklisting in Chromium and
   Node), electron-updater 6.8.9, `global-agent` 4 override (backports of
