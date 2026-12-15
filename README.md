@@ -156,7 +156,7 @@ database. It still assumes conventional Django settings and a recognizable
 The generated Electron icon outputs under `shells/electron/assets/icons/` are kept in the repo so a fresh clone can still run the shell and packaging flow before local icon-tooling is installed.
 - `just packaged-stage`: build the staged packaged-backend bundle under `.stage/backend`, including the bundled Python runtime
 - `just packaged-start`: rebuild the staged bundle and launch Electron in packaged-like mode against the staged bundled runtime
-- `just packaged-smoke`: rebuild the staged bundle and run a packaged-like Electron smoke launch that auto-exits after load
+- `just packaged-smoke`: rebuild the staged bundle and run a packaged-like Electron smoke launch that auto-exits after load; smoke runs use a scratch profile (a fresh temp directory, or `DESKTOP_DJANGO_SMOKE_PROFILE_DIR`) instead of the real app data, keep their windows hidden, and exit nonzero when the main page does not load with HTTP 200
 - `just package-dist`: build a local desktop package for the current host target (defaults to `--mac dmg`)
 - `just package-dist-dir`: build an unpacked local desktop app for the current host target
 - `just github-package`: trigger the GitHub Actions cross-platform packaging workflow for the current branch
@@ -288,6 +288,8 @@ Electron and Tauri packaged mode read `runtime-manifest.json` to locate the bund
 
 The shell-neutral staging build now lives in `scripts/stage-backend.cjs`, which writes the staged backend once at the repo root so later shells can consume the same contract.
 
+Staging pins the bundled interpreter to a Python patch release (`3.14.8`, overridable with `DESKTOP_DJANGO_BUNDLED_PYTHON_VERSION`) and installs only the frozen runtime dependencies from the committed `uv.lock` (`uv export --frozen --no-dev`, hash-checked), then the app wheel with `--no-deps`, so a rebuild never resolves newer application packages. It also removes `pip`, its entry points and metadata, and the stdlib `ensurepip` seed from the staged runtime and fails if any remain: the packaged app never installs packages at runtime, and those installers carry their own vendored CA bundles.
+
 Electron and Tauri now supervise two backend commands from that staged bundle:
 
 - `manage.py runserver ...` for the local web app
@@ -302,6 +304,7 @@ Packaged mode still sets a small runtime environment at launch time:
 - `DESKTOP_DJANGO_BUNDLE_DIR` for bundle-relative assets
 - `DESKTOP_DJANGO_HOST` and `DESKTOP_DJANGO_PORT` for localhost startup
 - `DJANGO_SECRET_KEY` if one is not already supplied
+- `PYTHONDONTWRITEBYTECODE=1` in the Electron shell, so migrations, the server and the worker never write `__pycache__` files into the signed app bundle (that would break its code signature)
 - `PYTHONUNBUFFERED=1`
 
 ## What This Repo Should Eventually Provide

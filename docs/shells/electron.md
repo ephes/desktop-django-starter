@@ -25,6 +25,10 @@ The shell tracks a supported Electron major (currently Electron 44). Since Elect
 
 `shells/electron/package.json` overrides `global-agent` to 4.x. electron-builder 26 still pulls `@electron/get` 3, whose optional proxy helper `global-agent` 3 depends on `roarr` and a `sprintf-js` version with a denial-of-service advisory; `global-agent` 4 keeps the same `bootstrap()` API without that chain. Drop the override once a stable electron-builder release depends on `@electron/get` 5 or newer.
 
+Packaged Python children (migrations, demo seeding, `runserver` and `db_worker`) run with `PYTHONDONTWRITEBYTECODE=1`. The bundled runtime sits inside the signed app bundle, and runtime-written `__pycache__` files would otherwise invalidate its code signature (`codesign --verify --strict` reports a missing or invalid sealed resource).
+
+Smoke runs (`DESKTOP_DJANGO_SMOKE_TEST=1`, used by `just packaged-smoke`) switch Electron's `userData` and `sessionData` to a scratch profile before taking the single-instance lock, so they never touch the real `app.sqlite3`, lock or browser session and can run next to an open instance. The profile is a fresh temp directory unless `DESKTOP_DJANGO_SMOKE_PROFILE_DIR` names an absolute directory outside the real app data (reuse it across runs to check persistence). Smoke windows stay hidden, startup and child-process failures go to stderr instead of a modal dialog, and the run exits nonzero unless the main page loads with HTTP 200. The same flags work against an installed app by starting `Contents/MacOS/Desktop Django Starter` with `DESKTOP_DJANGO_SMOKE_TEST=1`.
+
 Current update scope:
 
 - default feed: GitHub Releases for this repo, configurable through the Electron builder config environment variables documented in the release guide

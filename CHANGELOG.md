@@ -1,0 +1,33 @@
+# Changelog
+
+This file starts with the `0.1.7` security line, built from the `v0.1.6`
+release source on branch `security/emudhra-v0.1.6`. Earlier releases are
+described in the GitHub releases and [`docs/release.md`](docs/release.md).
+
+## Unreleased
+
+### 0.1.7-rc.1 — eMudhra CA security candidate (artifact only, not released)
+
+Security-only rebuild of `v0.1.6` (`ab18d68`). No application, model,
+migration, template, task or user-data change.
+
+- Electron 40.8.5 → 44.9.1 (certificate SPKI blocklisting in Chromium and
+  Node), electron-builder 26.15.3, electron-updater 6.8.9, `global-agent` 4
+  override (backports of `9b498b0` and `05a6ee8`). Electron 44 needs
+  macOS 13 or newer and ships 64-bit builds only.
+- Bundled Python pinned to 3.14.8. The staged runtime no longer contains
+  `pip` or `ensurepip`, whose vendored CA bundles still trusted eMudhra; the
+  stager fails if any installer remains.
+- Staging installs only the frozen, hash-checked runtime dependencies from
+  `uv.lock` (Django 6.0.3, django-tasks 0.12.0, django-tasks-db 0.12.0,
+  django-browser-reload 1.21.0, asgiref 3.11.1, django-stubs-ext 6.0.2,
+  sqlparse 0.5.5, typing-extensions 4.15.0) and the app wheel without
+  dependency resolution.
+- Packaged Python children run with `PYTHONDONTWRITEBYTECODE=1`, so they no
+  longer write `__pycache__` into the signed bundle and break its seal.
+- Smoke runs use an isolated scratch profile, hidden windows and a nonzero
+  exit on failure; the real app data is never used.
+- Checksum manifest hardening (backport of `1b95f38`) and the development
+  lock's certifi 2026.10.19 (backport of `82a9b9d`).
+- Known exclusion: the redirect/preload-origin hardening from `a233c00` is not
+  part of this candidate.
