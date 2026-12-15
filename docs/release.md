@@ -592,6 +592,38 @@ That means a normal reinstall or manual update should replace the installed appl
 
 Local state is only lost if the user or administrator explicitly removes the app-data directory, or if a future installer is configured to wipe that directory.
 
+## eMudhra Security Release 0.1.7
+
+`0.1.7` is the final release of the eMudhra security line: the `0.1.7-rc.1`
+source with version `0.1.7`, release notes and the CLI test isolation fix (see
+`CHANGELOG.md` at the repository root). No application, runtime or packaging
+code changed after the candidate.
+
+Local verification build (December 15, 2026, on studio, macOS 26):
+
+- `npm --prefix shells/electron run dist -- --mac dmg zip` from the version
+  commit; signed with the Developer ID Application identity of team
+  `9R9HGB23TM` from the login keychain; not notarized, because no notarization
+  credentials are configured locally (`spctl` reports "Unnotarized Developer
+  ID")
+- `codesign --verify --deep --strict` passed; bundle identifier
+  `io.github.joww12.desktop-django-starter`, Electron 44.9.1, bundled Python
+  3.14.8 (OpenSSL 3.5.9, default CA file `/etc/ssl/cert.pem`); no `pip`, no
+  `ensurepip`, no PEM/CA bundle files; the runtime distributions match the
+  frozen candidate list
+- isolated smoke runs of the build and of the installed copy exited 0 with an
+  HTTP 200 main page; app bytes and signature were identical after the runs and
+  no backend children remained
+- installed on studio in place of `0.1.7-rc.1` (rollback zip kept);
+  `migrate --check` against a copy of the real database found no pending
+  migrations, and an item create/delete round trip on that copy worked
+
+The published `v0.1.7` artifacts come from `.github/workflows/desktop-packages.yml`
+with `publish_release=true` on the tagged commit, which signs and notarizes the
+macOS app as for the candidate; verify the draft with
+`just github-release-verify v0.1.7` before publishing it. The known limits of
+the candidate below still apply.
+
 ## eMudhra Security Candidate 0.1.7-rc.1
 
 `0.1.7-rc.1` is an artifact-only security rebuild of the `v0.1.6` source
