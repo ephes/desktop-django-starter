@@ -48,3 +48,4 @@ def test_electron_smoke_quit_stops_a_running_startup_command() -> None:
     assert will_quit.index("await stopManagedProcess(smokeStartupCommand);") < will_quit.index(
         "await stopDjango();"
     )
+    assert "if (shutdownInProgress) {\n    return;\n  }\n  shutdownInProgress = true;" in will_quit

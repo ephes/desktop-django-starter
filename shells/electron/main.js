@@ -900,12 +900,19 @@ app.whenReady()
     }
   });
 
+let shutdownInProgress = false;
+
 app.on("will-quit", async (event) => {
   if (updateInstallInProgress) {
     return;
   }
 
   event.preventDefault();
+  // Repeated quit requests wait for the first cleanup instead of exiting early.
+  if (shutdownInProgress) {
+    return;
+  }
+  shutdownInProgress = true;
   try {
     const smokeStartupCommand = smokeStartupCommandProcess;
     smokeStartupCommandProcess = null;

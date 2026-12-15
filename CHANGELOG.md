@@ -26,8 +26,9 @@ migration, template, task or user-data change.
 - Packaged Python children run with `PYTHONDONTWRITEBYTECODE=1`, so they no
   longer write `__pycache__` into the signed bundle and break its seal.
 - Smoke runs use a fresh scratch profile, hidden windows, a 120-second
-  deadline and exit 0 only after an HTTP 200 main-page load; the real app
-  data is never used.
+  deadline and exit 0 only after an HTTP 200 main-page load; quitting a smoke
+  run also stops an in-flight migration or demo seed. The real app data is
+  never used.
 - Checksum manifest hardening (backport of `1b95f38`) and the development
   lock's certifi 2026.10.19 (backport of `82a9b9d`).
 - Known exclusion: the redirect/preload-origin hardening from `a233c00` is not
