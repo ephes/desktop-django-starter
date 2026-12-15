@@ -432,9 +432,9 @@ def test_tauri_packaging_workflow_mentions_tauri_action_and_checksums() -> None:
 
 def test_github_release_helpers_use_release_verifier() -> None:
     justfile = (ROOT / "justfile").read_text()
-    claude = (ROOT / "CLAUDE.md").read_text()
+    agents = (ROOT / "AGENTS.md").read_text()
 
     assert "github-release-verify TAG:" in justfile
     assert "github-release-publish TAG:" in justfile
     assert "scripts/check-github-release.py" in justfile
-    assert "hosted-artifact bundle helpers" in claude
+    assert "hosted-artifact bundle helpers" in agents
