@@ -156,7 +156,7 @@ database. It still assumes conventional Django settings and a recognizable
 The generated Electron icon outputs under `shells/electron/assets/icons/` are kept in the repo so a fresh clone can still run the shell and packaging flow before local icon-tooling is installed.
 - `just packaged-stage`: build the staged packaged-backend bundle under `.stage/backend`, including the bundled Python runtime
 - `just packaged-start`: rebuild the staged bundle and launch Electron in packaged-like mode against the staged bundled runtime
-- `just packaged-smoke`: rebuild the staged bundle and run a packaged-like Electron smoke launch that auto-exits after load; smoke runs use a scratch profile (a fresh temp directory, or an existing directory named by `DESKTOP_DJANGO_SMOKE_PROFILE_DIR`) instead of the real app data, keep their windows hidden, and exit nonzero when the main page does not load with HTTP 200 within 120 seconds (details in `docs/shells/electron.md`)
+- `just packaged-smoke`: rebuild the staged bundle and run a packaged-like Electron smoke launch that auto-exits after load; smoke runs use a fresh scratch profile under the system temp directory instead of the real app data, keep their windows hidden, and exit nonzero when the main page does not load with HTTP 200 within 120 seconds (details in `docs/shells/electron.md`)
 - `just package-dist`: build a local desktop package for the current host target (defaults to `--mac dmg`)
 - `just package-dist-dir`: build an unpacked local desktop app for the current host target
 - `just github-package`: trigger the GitHub Actions cross-platform packaging workflow for the current branch

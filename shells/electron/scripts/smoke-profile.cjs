@@ -46,58 +46,22 @@ function canonicalPath(targetPath) {
   }
 }
 
-function assertNoOverlap(profileDir, realUserDataDir) {
-  const profile = canonicalPath(profileDir);
-  const real = canonicalPath(realUserDataDir);
-  if (isSameOrInside(profile, real) || isSameOrInside(real, profile)) {
-    throw new Error(
-      "DESKTOP_DJANGO_SMOKE_PROFILE_DIR must not overlap the real application data directory."
-    );
-  }
-  return profile;
-}
-
 // Smoke runs must never touch the real per-user app data (database, single
-// instance lock, Chromium session). Resolve a scratch profile before Electron
-// takes the single-instance lock or reads any user data.
-function resolveSmokeProfileDir({
-  env = process.env,
-  realUserDataDir,
-  tmpdir = os.tmpdir()
-} = {}) {
+// instance lock, Chromium session). Every smoke run gets a fresh, empty scratch
+// profile, created before Electron takes the single-instance lock or reads any
+// user data. The directory is kept afterwards so its state can be inspected.
+function resolveSmokeProfileDir({ realUserDataDir, tmpdir = os.tmpdir() } = {}) {
   if (!realUserDataDir) {
     throw new Error("The real user-data directory is required to isolate a smoke profile.");
   }
 
-  const requested = env.DESKTOP_DJANGO_SMOKE_PROFILE_DIR;
-  if (!requested) {
-    // Never create the scratch directory inside the real profile.
-    const parent = canonicalPath(tmpdir);
-    if (isSameOrInside(parent, canonicalPath(realUserDataDir))) {
-      throw new Error("The temporary directory must not be inside the real application data directory.");
-    }
-    return assertNoOverlap(
-      fs.mkdtempSync(path.join(parent, SMOKE_PROFILE_PREFIX)),
-      realUserDataDir
-    );
+  const parent = canonicalPath(tmpdir);
+  const real = canonicalPath(realUserDataDir);
+  if (isSameOrInside(parent, real)) {
+    throw new Error("The temporary directory must not be inside the real application data directory.");
   }
 
-  if (!path.isAbsolute(requested)) {
-    throw new Error("DESKTOP_DJANGO_SMOKE_PROFILE_DIR must be an absolute path.");
-  }
-
-  // An explicit profile must already exist: it is never created here, and its
-  // fully resolved location is the one that is checked and used.
-  let stats;
-  try {
-    stats = fs.statSync(requested);
-  } catch (_error) {
-    throw new Error("DESKTOP_DJANGO_SMOKE_PROFILE_DIR must name an existing directory.");
-  }
-  if (!stats.isDirectory()) {
-    throw new Error("DESKTOP_DJANGO_SMOKE_PROFILE_DIR must name an existing directory.");
-  }
-  return assertNoOverlap(fs.realpathSync.native(requested), realUserDataDir);
+  return fs.realpathSync.native(fs.mkdtempSync(path.join(parent, SMOKE_PROFILE_PREFIX)));
 }
 
 module.exports = {

@@ -14,171 +14,101 @@ function makeTempRoot() {
   return fs.mkdtempSync(path.join(os.tmpdir(), "dds-smoke-profile-test-"));
 }
 
+function linkDir(target, link, t) {
+  try {
+    fs.symlinkSync(target, link, process.platform === "win32" ? "junction" : "dir");
+    return true;
+  } catch (error) {
+    t.skip(`cannot create directory links here: ${error.message}`);
+    return false;
+  }
+}
+
 test("isSmokeTest only accepts the explicit smoke flag", () => {
   assert.equal(isSmokeTest({ DESKTOP_DJANGO_SMOKE_TEST: "1" }), true);
   assert.equal(isSmokeTest({ DESKTOP_DJANGO_SMOKE_TEST: "0" }), false);
   assert.equal(isSmokeTest({}), false);
 });
 
-test("smoke profile defaults to a fresh scratch directory outside the real profile", () => {
+test("every smoke run gets a fresh, empty scratch profile outside the real profile", () => {
   const root = makeTempRoot();
   const realUserDataDir = path.join(root, "real-profile");
   fs.mkdirSync(realUserDataDir);
 
-  const first = resolveSmokeProfileDir({ env: {}, realUserDataDir, tmpdir: root });
-  const second = resolveSmokeProfileDir({ env: {}, realUserDataDir, tmpdir: root });
+  const first = resolveSmokeProfileDir({ realUserDataDir, tmpdir: root });
+  const second = resolveSmokeProfileDir({ realUserDataDir, tmpdir: root });
 
   assert.notEqual(first, second);
   assert.ok(path.basename(first).startsWith(SMOKE_PROFILE_PREFIX));
+  assert.equal(first, fs.realpathSync.native(first));
   assert.deepEqual(fs.readdirSync(first), []);
   assert.deepEqual(fs.readdirSync(realUserDataDir), []);
 });
 
-test("smoke profile accepts an existing absolute scratch directory for persistence checks", () => {
-  const root = makeTempRoot();
-  const requested = path.join(root, "scratch", "profile");
-  fs.mkdirSync(requested, { recursive: true });
-
-  const resolved = resolveSmokeProfileDir({
-    env: { DESKTOP_DJANGO_SMOKE_PROFILE_DIR: requested },
-    realUserDataDir: path.join(root, "real-profile")
-  });
-
-  assert.equal(resolved, fs.realpathSync.native(requested));
-});
-
-test("smoke profile never creates an explicit scratch directory", () => {
-  const root = makeTempRoot();
-  const requested = path.join(root, "missing", "profile");
-
-  assert.throws(
-    () => resolveSmokeProfileDir({
-      env: { DESKTOP_DJANGO_SMOKE_PROFILE_DIR: requested },
-      realUserDataDir: path.join(root, "real-profile")
-    }),
-    /existing directory/
-  );
-  assert.equal(fs.existsSync(path.join(root, "missing")), false);
-});
-
-test("smoke profile treats a sibling starting with dots as inside the real profile", () => {
+test("smoke profile ignores any requested profile directory", () => {
   const root = makeTempRoot();
   const realUserDataDir = path.join(root, "real-profile");
-  const dotted = path.join(realUserDataDir, "..scratch");
-  fs.mkdirSync(dotted, { recursive: true });
-
-  assert.throws(
-    () => resolveSmokeProfileDir({
-      env: { DESKTOP_DJANGO_SMOKE_PROFILE_DIR: dotted },
-      realUserDataDir
-    }),
-    /must not overlap/
-  );
+  const previous = process.env.DESKTOP_DJANGO_SMOKE_PROFILE_DIR;
+  process.env.DESKTOP_DJANGO_SMOKE_PROFILE_DIR = realUserDataDir;
+  try {
+    const profile = resolveSmokeProfileDir({ realUserDataDir, tmpdir: root });
+    assert.notEqual(profile, realUserDataDir);
+    assert.equal(fs.existsSync(realUserDataDir), false);
+  } finally {
+    if (previous === undefined) {
+      delete process.env.DESKTOP_DJANGO_SMOKE_PROFILE_DIR;
+    } else {
+      process.env.DESKTOP_DJANGO_SMOKE_PROFILE_DIR = previous;
+    }
+  }
 });
 
-test("smoke profile validates the temp parent before creating a scratch directory", () => {
+test("smoke profile refuses a temp parent inside the real profile", (t) => {
   const root = makeTempRoot();
   const realUserDataDir = path.join(root, "real-profile");
-  const tmpdir = path.join(realUserDataDir, "tmp");
-  fs.mkdirSync(tmpdir, { recursive: true });
+  const nestedTmp = path.join(realUserDataDir, "tmp");
+  fs.mkdirSync(nestedTmp, { recursive: true });
+  const linkedTmp = path.join(root, "linked-tmp");
+  const candidates = [realUserDataDir, nestedTmp];
+  if (linkDir(nestedTmp, linkedTmp, t)) {
+    candidates.push(linkedTmp);
+  }
 
-  assert.throws(
-    () => resolveSmokeProfileDir({ env: {}, realUserDataDir, tmpdir }),
-    /must not be inside the real application data directory/
-  );
-  assert.deepEqual(fs.readdirSync(tmpdir), []);
-});
-
-test("smoke profile compares case-insensitively on macOS and Windows", { skip: !["darwin", "win32"].includes(process.platform) }, () => {
-  const root = makeTempRoot();
-  const realUserDataDir = path.join(root, "Real-Profile");
-  const requested = path.join(root, "REAL-PROFILE-other");
-  fs.mkdirSync(requested);
-
-  // A differently cased spelling of the real (not yet existing) profile.
-  const alias = path.join(root, "real-profile");
-  fs.mkdirSync(alias);
-  assert.throws(
-    () => resolveSmokeProfileDir({
-      env: { DESKTOP_DJANGO_SMOKE_PROFILE_DIR: alias },
-      realUserDataDir
-    }),
-    /must not overlap/
-  );
-  assert.ok(resolveSmokeProfileDir({
-    env: { DESKTOP_DJANGO_SMOKE_PROFILE_DIR: requested },
-    realUserDataDir
-  }));
-});
-
-test("smoke profile rejects relative paths and overlap with the real profile", () => {
-  const root = makeTempRoot();
-  const realUserDataDir = path.join(root, "real-profile");
-
-  fs.mkdirSync(path.join(realUserDataDir, "nested"), { recursive: true });
-  for (const requested of [
-    "relative/profile",
-    realUserDataDir,
-    path.join(realUserDataDir, "nested"),
-    root
-  ]) {
+  for (const tmpdir of candidates) {
     assert.throws(
-      () => resolveSmokeProfileDir({
-        env: { DESKTOP_DJANGO_SMOKE_PROFILE_DIR: requested },
-        realUserDataDir
-      }),
-      /DESKTOP_DJANGO_SMOKE_PROFILE_DIR/
+      () => resolveSmokeProfileDir({ realUserDataDir, tmpdir }),
+      /must not be inside the real application data directory/
     );
   }
-  assert.deepEqual(fs.readdirSync(realUserDataDir), ["nested"]);
+  assert.deepEqual(fs.readdirSync(nestedTmp), []);
 });
+
+test("smoke profile accepts a sibling whose name starts with dots", () => {
+  const root = makeTempRoot();
+  const realUserDataDir = path.join(root, "real-profile");
+  const dottedTmp = path.join(root, "..tmp");
+  fs.mkdirSync(dottedTmp);
+
+  const profile = resolveSmokeProfileDir({ realUserDataDir, tmpdir: dottedTmp });
+  assert.equal(path.dirname(profile), fs.realpathSync.native(dottedTmp));
+});
+
+test(
+  "smoke profile compares case-insensitively on macOS and Windows",
+  { skip: !["darwin", "win32"].includes(process.platform) },
+  () => {
+    const root = makeTempRoot();
+    const realUserDataDir = path.join(root, "Real-Profile");
+    const tmpdir = path.join(root, "REAL-PROFILE", "tmp");
+    fs.mkdirSync(tmpdir, { recursive: true });
+
+    assert.throws(
+      () => resolveSmokeProfileDir({ realUserDataDir, tmpdir }),
+      /must not be inside the real application data directory/
+    );
+  }
+);
 
 test("smoke profile requires the real user-data directory", () => {
-  assert.throws(() => resolveSmokeProfileDir({ env: {} }), /real user-data directory/);
-});
-
-test("smoke profile rejects links that alias the real profile", (t) => {
-  const root = makeTempRoot();
-  const realUserDataDir = path.join(root, "real-profile");
-  fs.mkdirSync(realUserDataDir);
-  const alias = path.join(root, "alias");
-  try {
-    fs.symlinkSync(realUserDataDir, alias, process.platform === "win32" ? "junction" : "dir");
-  } catch (error) {
-    t.skip(`cannot create directory links here: ${error.message}`);
-    return;
-  }
-
-  fs.mkdirSync(path.join(realUserDataDir, "nested"));
-  for (const requested of [alias, path.join(alias, "nested")]) {
-    assert.throws(
-      () => resolveSmokeProfileDir({
-        env: { DESKTOP_DJANGO_SMOKE_PROFILE_DIR: requested },
-        realUserDataDir
-      }),
-      /must not overlap/
-    );
-  }
-  assert.deepEqual(fs.readdirSync(realUserDataDir), ["nested"]);
-});
-
-test("smoke profile rejects a real profile reached through a linked parent", (t) => {
-  const root = makeTempRoot();
-  const realParent = path.join(root, "real-parent");
-  fs.mkdirSync(path.join(realParent, "profile", "smoke"), { recursive: true });
-  const linkedParent = path.join(root, "linked-parent");
-  try {
-    fs.symlinkSync(realParent, linkedParent, process.platform === "win32" ? "junction" : "dir");
-  } catch (error) {
-    t.skip(`cannot create directory links here: ${error.message}`);
-    return;
-  }
-
-  assert.throws(
-    () => resolveSmokeProfileDir({
-      env: { DESKTOP_DJANGO_SMOKE_PROFILE_DIR: path.join(realParent, "profile", "smoke") },
-      realUserDataDir: path.join(linkedParent, "profile")
-    }),
-    /must not overlap/
-  );
+  assert.throws(() => resolveSmokeProfileDir({}), /real user-data directory/);
 });

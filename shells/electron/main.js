@@ -45,12 +45,12 @@ let mainWindow = null;
 let splashWindow = null;
 let splashShownAt = null;
 let updateInstallInProgress = false;
-let startupCommandProcess = null;
 let smokeDeadlineTimer = null;
 const intentionallyStoppedManagedProcesses = new WeakSet();
 const smokeTest = isSmokeTest();
 let smokeExitCode = 0;
 let smokeMainResponseCode = null;
+let smokeSucceeded = false;
 
 function focusExistingWindow() {
   const existingWindow = mainWindow || splashWindow || BrowserWindow.getAllWindows()[0];
@@ -387,9 +387,6 @@ function runManageCommand(args, port, runtimeMode, backendRoot, authToken) {
       env: getDjangoEnvironment(port, runtimeMode, backendRoot, authToken),
       stdio: ["ignore", "pipe", "pipe"]
     });
-    // Track one-shot startup commands (migrate, seeding) so quitting during
-    // startup stops them as well.
-    startupCommandProcess = child;
 
     let stderr = "";
 
@@ -402,16 +399,8 @@ function runManageCommand(args, port, runtimeMode, backendRoot, authToken) {
       process.stderr.write(`[django] ${chunk}`);
     });
 
-    child.on("error", (error) => {
-      if (startupCommandProcess === child) {
-        startupCommandProcess = null;
-      }
-      reject(error);
-    });
+    child.on("error", reject);
     child.on("exit", (code) => {
-      if (startupCommandProcess === child) {
-        startupCommandProcess = null;
-      }
       if (code === 0) {
         resolve();
         return;
@@ -699,6 +688,7 @@ function createWindow(url, authToken) {
         );
       } else {
         clearSmokeDeadline();
+        smokeSucceeded = true;
         process.stdout.write(`[smoke] Main window loaded with HTTP ${smokeMainResponseCode}.\n`);
       }
       setTimeout(() => app.quit(), 750);
@@ -819,7 +809,6 @@ function isolateSmokeProfile() {
   // so they never share the real database, lock or browser session.
   try {
     const smokeProfileDir = resolveSmokeProfileDir({
-      env: process.env,
       realUserDataDir: app.getPath("userData")
     });
     app.setPath("userData", smokeProfileDir);
@@ -894,10 +883,6 @@ app.whenReady()
       await bootstrap();
     } catch (error) {
       closeSplashWindow();
-      if (quitting) {
-        // A startup command stopped because the app is already quitting.
-        return;
-      }
       showFatalError(
         "Startup failed",
         error instanceof Error ? error.message : "Unknown startup failure."
@@ -913,13 +898,11 @@ app.on("will-quit", async (event) => {
 
   event.preventDefault();
   try {
-    const startupCommand = startupCommandProcess;
-    startupCommandProcess = null;
-    await stopManagedProcess(startupCommand);
     await stopTaskWorker();
     await stopDjango();
   } catch (_error) {
     // Continue quitting even if child-process cleanup fails.
   }
-  app.exit(smokeTest ? smokeExitCode : 0);
+  // A smoke run passes only after a completed HTTP 200 main-window load.
+  app.exit(smokeTest ? (smokeSucceeded ? smokeExitCode : 1) : 0);
 });
