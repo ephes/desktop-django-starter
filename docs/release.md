@@ -619,10 +619,13 @@ Local verification build (December 15, 2026, on studio, macOS 26):
   migrations, and an item create/delete round trip on that copy worked
 
 The published `v0.1.7` artifacts come from `.github/workflows/desktop-packages.yml`
-with `publish_release=true` on the tagged commit, which signs and notarizes the
-macOS app as for the candidate; verify the draft with
-`just github-release-verify v0.1.7` before publishing it. The known limits of
-the candidate below still apply.
+with `publish_release=true` on the tagged commit. That flag only creates the
+draft release; signing and notarization depend on the repository's signing
+secrets, as for the candidate. Before publishing the draft, check its asset set
+with `just github-release-verify v0.1.7` (names only), confirm the macOS job log
+as in step 7 of the macOS setup above, and check the app in the downloaded
+macOS DMG with `codesign --verify --deep --strict`, `spctl -a` (Notarized
+Developer ID) and `stapler validate`. The known limits of the candidate below still apply.
 
 ## eMudhra Security Candidate 0.1.7-rc.1
 
