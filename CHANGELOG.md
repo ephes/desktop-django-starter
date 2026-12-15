@@ -12,8 +12,14 @@ Security-only rebuild of `v0.1.6` (`ab18d68`). No application, model,
 migration, template, task or user-data change.
 
 - Electron 40.8.5 → 44.9.1 (certificate SPKI blocklisting in Chromium and
-  Node), electron-builder 26.15.3, electron-updater 6.8.9, `global-agent` 4
-  override (backports of `9b498b0` and `05a6ee8`). Electron 44 needs
+  Node), electron-updater 6.8.9, `global-agent` 4 override (backports of
+  `9b498b0` and `05a6ee8`).
+- electron-builder 26.18.0 instead of the planned 26.15.3: on the current
+  `macos-latest` (macOS 26) runners, 26.15.3 fails code signing because it
+  passes the certificate password instead of the temporary keychain password to
+  `security set-key-partition-list`; 26.18.0 fixes that. Build tooling only:
+  the shipped production npm tree (electron-updater and its dependencies) is
+  unchanged. Electron 44 needs
   macOS 13 or newer and ships 64-bit builds only.
 - Bundled Python pinned to 3.14.8. The staged runtime no longer contains
   `pip` or `ensurepip`, whose vendored CA bundles still trusted eMudhra; the
