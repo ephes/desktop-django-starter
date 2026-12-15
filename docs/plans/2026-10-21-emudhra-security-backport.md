@@ -1,9 +1,17 @@
 # Proposed eMudhra security backport
 
-**Status: PROPOSED — awaiting owner approval.** Research date: October 21, 2026.
-This document records a plan, not an implemented fix or a release announcement.
-Implementation, application builds, signing/notarization, release publication and
-installed-app replacement have not been approved by this plan.
+**Status: IMPLEMENTED as an unpublished candidate (December 15, 2026).** Research
+date: October 21, 2026. The owner approved building, signing and privately
+installing `0.1.7-rc.1` on December 15, 2026, with the redirect/preload-origin
+hardening left out as described below. Branch `security/emudhra-v0.1.6`
+implements this plan; its `CHANGELOG.md` and the "eMudhra Security Candidate
+0.1.7-rc.1" section of its `docs/release.md` record the result (artifact-only
+workflow run `49507557814`, signed and notarized, installed on studio and atlas).
+Deviation: electron-builder 26.18.0 instead of 26.15.3, because 26.15.3 cannot
+sign on the current macOS 26 runners; the shipped production npm tree is
+unchanged. No tag, release or update-feed publication was made.
+
+The original proposal text follows unchanged.
 
 ## Recommended candidate and release base
 
