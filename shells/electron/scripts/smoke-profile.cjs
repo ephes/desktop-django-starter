@@ -9,8 +9,41 @@ function isSmokeTest(env = process.env) {
 }
 
 function isSameOrInside(candidatePath, parentPath) {
-  const relative = path.relative(path.resolve(parentPath), path.resolve(candidatePath));
+  const relative = path.relative(parentPath, candidatePath);
   return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+}
+
+// Resolve symlinks and junctions so aliases cannot hide an overlap. A path
+// that does not exist yet resolves through its nearest existing ancestor.
+function canonicalPath(targetPath) {
+  const missingSegments = [];
+  let current = path.resolve(targetPath);
+  for (;;) {
+    try {
+      return path.join(fs.realpathSync.native(current), ...missingSegments.reverse());
+    } catch (error) {
+      if (error.code !== "ENOENT") {
+        throw error;
+      }
+      const parent = path.dirname(current);
+      if (parent === current) {
+        throw error;
+      }
+      missingSegments.push(path.basename(current));
+      current = parent;
+    }
+  }
+}
+
+function assertNoOverlap(profileDir, realUserDataDir) {
+  const profile = canonicalPath(profileDir);
+  const real = canonicalPath(realUserDataDir);
+  if (isSameOrInside(profile, real) || isSameOrInside(real, profile)) {
+    throw new Error(
+      "DESKTOP_DJANGO_SMOKE_PROFILE_DIR must not overlap the real application data directory."
+    );
+  }
+  return profile;
 }
 
 // Smoke runs must never touch the real per-user app data (database, single
@@ -27,22 +60,19 @@ function resolveSmokeProfileDir({
 
   const requested = env.DESKTOP_DJANGO_SMOKE_PROFILE_DIR;
   if (!requested) {
-    return fs.mkdtempSync(path.join(tmpdir, SMOKE_PROFILE_PREFIX));
+    const created = fs.mkdtempSync(path.join(tmpdir, SMOKE_PROFILE_PREFIX));
+    return assertNoOverlap(created, realUserDataDir);
   }
 
   if (!path.isAbsolute(requested)) {
     throw new Error("DESKTOP_DJANGO_SMOKE_PROFILE_DIR must be an absolute path.");
   }
 
-  const resolved = path.resolve(requested);
-  if (isSameOrInside(resolved, realUserDataDir) || isSameOrInside(realUserDataDir, resolved)) {
-    throw new Error(
-      "DESKTOP_DJANGO_SMOKE_PROFILE_DIR must not overlap the real application data directory."
-    );
-  }
-
-  fs.mkdirSync(resolved, { recursive: true });
-  return resolved;
+  // Check before creating anything, then again on the created directory in
+  // case a link appeared in between.
+  assertNoOverlap(requested, realUserDataDir);
+  fs.mkdirSync(requested, { recursive: true });
+  return assertNoOverlap(requested, realUserDataDir);
 }
 
 module.exports = {

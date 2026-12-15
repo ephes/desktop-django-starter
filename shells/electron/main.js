@@ -28,6 +28,7 @@ const HOST = "127.0.0.1";
 const STARTUP_TIMEOUT_MS = 15000;
 const POLL_INTERVAL_MS = 250;
 const MINIMUM_SPLASH_DURATION_MS = 2400;
+const SMOKE_DEADLINE_MS = 120000;
 const APP_ICON_PATH = path.join(__dirname, "assets", "icons", "app-icon.png");
 // Local packaged-like runs still need a Django secret key, but we do not want
 // this teaching slice to require end-user env setup before Electron can boot.
@@ -659,6 +660,10 @@ function createWindow(url, authToken) {
     win.webContents.once("did-navigate", (_event, _url, httpResponseCode) => {
       smokeMainResponseCode = httpResponseCode;
     });
+    win.webContents.once("render-process-gone", (_event, details) => {
+      showFatalError("Smoke test failed", `Renderer process gone: ${details.reason}`);
+      app.quit();
+    });
     win.webContents.on("did-fail-load", (_event, errorCode, errorDescription, _url, isMainFrame) => {
       if (!isMainFrame) {
         return;
@@ -776,23 +781,40 @@ ipcMain.handle("desktop:open-app-data-directory", async () => {
   return { path: folderPath };
 });
 
-if (smokeTest) {
+function isolateSmokeProfile() {
   // Isolate smoke runs before the single-instance lock and any user-data access
   // so they never share the real database, lock or browser session.
-  const smokeProfileDir = resolveSmokeProfileDir({
-    env: process.env,
-    realUserDataDir: app.getPath("userData")
-  });
-  app.setPath("userData", smokeProfileDir);
-  app.setPath("sessionData", smokeProfileDir);
-  process.stdout.write(`[smoke] Using isolated profile ${smokeProfileDir}\n`);
+  try {
+    const smokeProfileDir = resolveSmokeProfileDir({
+      env: process.env,
+      realUserDataDir: app.getPath("userData")
+    });
+    app.setPath("userData", smokeProfileDir);
+    app.setPath("sessionData", smokeProfileDir);
+    process.stdout.write(`[smoke] Using isolated profile ${smokeProfileDir}\n`);
+    return true;
+  } catch (error) {
+    process.stderr.write(
+      `[smoke] Unable to isolate the smoke profile: ${error instanceof Error ? error.message : error}\n`
+    );
+    return false;
+  }
 }
+
+const smokeProfileReady = !smokeTest || isolateSmokeProfile();
 
 // Keep the packaged desktop shell single-instance so a second launch does not
 // race the backend bootstrap path and run migrations against the same SQLite DB.
-const gotSingleInstanceLock = app.requestSingleInstanceLock();
-if (!gotSingleInstanceLock) {
-  app.quit();
+const gotSingleInstanceLock = smokeProfileReady && app.requestSingleInstanceLock();
+if (!smokeProfileReady) {
+  app.exit(1);
+} else if (!gotSingleInstanceLock) {
+  if (smokeTest) {
+    process.stderr.write("[smoke] Another instance holds this smoke profile; failing the run.\n");
+    app.exit(1);
+  } else {
+    app.quit();
+  }
 }
 
 app.on("second-instance", () => {
@@ -815,6 +837,17 @@ app.on("activate", () => {
 
 app.whenReady()
   .then(async () => {
+    if (!gotSingleInstanceLock) {
+      return;
+    }
+    if (smokeTest) {
+      // Bound the whole unattended run, including a main page that never
+      // finishes loading; expiry goes through the normal quit and cleanup path.
+      setTimeout(() => {
+        showFatalError("Smoke test failed", `No successful main-window load within ${SMOKE_DEADLINE_MS}ms.`);
+        app.quit();
+      }, SMOKE_DEADLINE_MS);
+    }
     try {
       setApplicationIcon();
       installApplicationMenu(createElectronUpdateController({

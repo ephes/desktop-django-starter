@@ -32,3 +32,7 @@ def test_electron_smoke_profile_is_isolated_before_single_instance_lock() -> Non
     assert session < lock
     assert "if (!smokeTest) {\n      win.show();" in runtime
     assert "app.exit(smokeTest ? smokeExitCode : 0);" in runtime
+    # A smoke run that cannot isolate its profile or take its lock must fail.
+    assert "if (!smokeProfileReady) {\n  app.exit(1);" in runtime
+    assert "Another instance holds this smoke profile; failing the run." in runtime
+    assert "SMOKE_DEADLINE_MS" in runtime

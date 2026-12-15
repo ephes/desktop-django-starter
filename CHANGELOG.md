@@ -21,8 +21,8 @@ migration, template, task or user-data change.
 - Staging installs only the frozen, hash-checked runtime dependencies from
   `uv.lock` (Django 6.0.3, django-tasks 0.12.0, django-tasks-db 0.12.0,
   django-browser-reload 1.21.0, asgiref 3.11.1, django-stubs-ext 6.0.2,
-  sqlparse 0.5.5, typing-extensions 4.15.0) and the app wheel without
-  dependency resolution.
+  sqlparse 0.5.5, typing-extensions 4.15.0, plus tzdata 2025.3 on Windows
+  only) and the app wheel without dependency resolution.
 - Packaged Python children run with `PYTHONDONTWRITEBYTECODE=1`, so they no
   longer write `__pycache__` into the signed bundle and break its seal.
 - Smoke runs use an isolated scratch profile, hidden windows and a nonzero
