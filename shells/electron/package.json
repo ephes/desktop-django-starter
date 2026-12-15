@@ -1,6 +1,6 @@
 {
   "name": "desktop-django-starter-electron",
-  "version": "0.1.6",
+  "version": "0.1.7-rc.1",
   "private": true,
   "description": "Electron shell for the desktop Django starter.",
   "main": "main.js",
@@ -15,7 +15,7 @@
     "dist:dir": "npm run stage-backend && electron-builder --dir --config ./electron-builder.config.cjs"
   },
   "devDependencies": {
-    "electron": "44.5.1",
+    "electron": "44.9.1",
     "electron-builder": "26.15.3"
   },
   "dependencies": {
