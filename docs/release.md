@@ -78,6 +78,25 @@ This starter now includes the packaging scaffolding needed to make signing, nota
   success and failure. Adoption requires an updated desktop distribution;
   no host deployment is needed.
 
+## 0.1.7 Security Line
+
+`0.1.7` is a security-only rebuild of the `v0.1.6` source for the eMudhra CA
+compromise. It is built from branch `security/emudhra-v0.1.6` and tagged
+`v0.1.7` there, not on main. The `CHANGELOG.md` and `docs/release.md` at that
+tag record the candidate (`0.1.7-rc.1`) and the final build. Main carries ports
+of its packaging fixes (see `CHANGELOG.md`).
+
+`0.1.7` keeps the `v0.1.6` data layout: its database is
+`<app-data>/app.sqlite3`, outside any `state/<version>/` directory. On a
+machine where no build from main has run before, upgrading to a main release
+therefore takes the pre-versioning import path described in
+{ref}`upgrades-and-rollbacks`. If a versioned build from main already ran
+there, its `state/<version>/` directory wins over the root database (see that
+section), and changes made later in `0.1.7` stay in `app.sqlite3`. The next
+release built from main must use a version above `0.1.7` (main still says
+`0.1.6` in `shells/electron/package.json`), or the updater does not offer it
+to installed `0.1.7` apps.
+
 ## Packaging Workflow
 
 Three packaging paths are intentionally supported:

@@ -2,17 +2,22 @@
 
 ## Unreleased
 
+- Document the `0.1.7` security line, which is built from branch
+  `security/emudhra-v0.1.6`, and that the next release from main needs a
+  version above `0.1.7`.
+
 - Remove `pip` and `ensurepip`, whose vendored CA bundles still trusted the
   compromised eMudhra roots, from the staged Python runtime, and fail staging
   if a package install brings them back. The packaged runtime now ships no CA
   bundle of its own; Python's default TLS verification uses the host's
   certificates (OpenSSL's default paths on macOS and Linux, the system store on
-  Windows). Ported from the `0.1.7-rc.1` security candidate.
+  Windows). Ported from the `0.1.7` security release (first built as
+  `0.1.7-rc.1`).
 
 - Run packaged Electron Python children with `PYTHONDONTWRITEBYTECODE=1`, so
   migrations, demo seeding, the server and the worker no longer write
   `__pycache__` into the signed app bundle and break its seal. Ported from the
-  `0.1.7-rc.1` security candidate.
+  `0.1.7` security release (first built as `0.1.7-rc.1`).
 
 - Bound Electron activity checks to a one-second elapsed deadline and 16 KiB of
   response bytes, rejecting non-200, truncated or malformed responses.
