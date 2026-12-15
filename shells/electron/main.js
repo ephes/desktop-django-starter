@@ -46,6 +46,9 @@ let splashWindow = null;
 let splashShownAt = null;
 let updateInstallInProgress = false;
 let smokeDeadlineTimer = null;
+// Only smoke runs stop a one-shot startup command (migrate, seeding) on quit;
+// normal launches keep the release behavior and let it finish.
+let smokeStartupCommandProcess = null;
 const intentionallyStoppedManagedProcesses = new WeakSet();
 const smokeTest = isSmokeTest();
 let smokeExitCode = 0;
@@ -387,6 +390,9 @@ function runManageCommand(args, port, runtimeMode, backendRoot, authToken) {
       env: getDjangoEnvironment(port, runtimeMode, backendRoot, authToken),
       stdio: ["ignore", "pipe", "pipe"]
     });
+    if (smokeTest) {
+      smokeStartupCommandProcess = child;
+    }
 
     let stderr = "";
 
@@ -401,6 +407,9 @@ function runManageCommand(args, port, runtimeMode, backendRoot, authToken) {
 
     child.on("error", reject);
     child.on("exit", (code) => {
+      if (smokeStartupCommandProcess === child) {
+        smokeStartupCommandProcess = null;
+      }
       if (code === 0) {
         resolve();
         return;
@@ -898,6 +907,9 @@ app.on("will-quit", async (event) => {
 
   event.preventDefault();
   try {
+    const smokeStartupCommand = smokeStartupCommandProcess;
+    smokeStartupCommandProcess = null;
+    await stopManagedProcess(smokeStartupCommand);
     await stopTaskWorker();
     await stopDjango();
   } catch (_error) {

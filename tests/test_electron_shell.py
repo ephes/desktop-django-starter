@@ -38,3 +38,13 @@ def test_electron_smoke_profile_is_isolated_before_single_instance_lock() -> Non
     assert "Another instance holds this smoke profile; failing the run." in runtime
     assert "SMOKE_DEADLINE_MS" in runtime
     assert "clearSmokeDeadline();" in runtime
+
+
+def test_electron_smoke_quit_stops_a_running_startup_command() -> None:
+    runtime = (ROOT / "shells" / "electron" / "main.js").read_text()
+
+    assert "if (smokeTest) {\n      smokeStartupCommandProcess = child;" in runtime
+    will_quit = runtime.split('app.on("will-quit"', 1)[1]
+    assert will_quit.index("await stopManagedProcess(smokeStartupCommand);") < will_quit.index(
+        "await stopDjango();"
+    )
