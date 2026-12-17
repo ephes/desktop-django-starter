@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Release the `desktop-django-starter` CLI as `0.1.8` on PyPI, the first CLI
+  release since `0.1.6`. It skips `0.1.7`, which is the app's security line.
+  It includes stricter `dds wrap` preflight (Node.js version check,
+  approved-model checks for Codex and Pi, Git probe and output-path checks),
+  a full bundled-asset check in `dds doctor`, crash-safe config and asset
+  publication, and the newer starter assets (per-version state, backend
+  processes tied to the shell). The app version on main stays unchanged.
+
 - Document the `0.1.7` security line, which is built from branch
   `security/emudhra-v0.1.6`, and that the next release from main needs a
   version above `0.1.7`.
