@@ -67,6 +67,9 @@ require('node:child_process').spawnSync = (command, args, options = {}) => {
       (fail === 'collectstatic' && operation === 'collectstatic')) {
     return { status: 7, stderr: 'injected failure' };
   }
+  if (args.includes('compileall')) {
+    return realSpawn(process.platform === 'win32' ? 'python' : 'python3', args, options);
+  }
   if (operation === 'python install') {
     const installRoot = path.join(args[args.indexOf('--install-dir') + 1], 'runtime');
     fs.mkdirSync(path.join(installRoot, 'bin'), { recursive: true });
@@ -93,8 +96,8 @@ require('./scripts/stage-backend.cjs');
   }
 }
 
-function run(root, fail) {
-  return spawnSync(process.execPath, [path.join(root, 'runner.cjs'), fail], { encoding: 'utf8', timeout: 10000 });
+function run(root, fail, env = process.env) {
+  return spawnSync(process.execPath, [path.join(root, 'runner.cjs'), fail], { encoding: 'utf8', timeout: 10000, env });
 }
 
 function preserved(root) {
@@ -131,6 +134,24 @@ test('staging publishes a complete backend and preserves runtime data', () => fi
   assert.equal(fs.readFileSync(path.join(root, '.stage/runtime-data/sentinel'), 'utf8'), 'runtime-data');
   assert.equal(fs.existsSync(path.join(root, '.stage/runtime-data/build-only')), false);
   assert.deepEqual(fs.readdirSync(path.join(root, '.stage')).sort(), ['backend', 'runtime-data', 'unrelated']);
+}));
+
+test('staged Python ships bytecode that does not depend on file times or build paths', () => fixture(root => {
+  fs.writeFileSync(path.join(root, 'src/app.py'), 'def view():\n    pass\n');
+  fs.writeFileSync(path.join(root, 'src/template.py'), 'class {{ name }}:\n');
+  const result = run(root, 'success', {
+    ...process.env, PYTHONOPTIMIZE: '2', PYTHONPYCACHEPREFIX: path.join(root, 'elsewhere')
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stderr, /could not be compiled to bytecode/);
+  const cache = path.join(root, '.stage/backend/src/__pycache__');
+  const [name, ...rest] = fs.readdirSync(cache);
+  assert.match(name, /^app\.[^.]+\.pyc$/);
+  assert.deepEqual(rest, []);
+  const bytecode = fs.readFileSync(path.join(cache, name));
+  // PEP 552 flags: hash-based and not checked against the source.
+  assert.equal(bytecode.readUInt32LE(4), 1);
+  assert.equal(bytecode.includes('.backend-build-'), false);
 }));
 
 function interrupt(root, point) {

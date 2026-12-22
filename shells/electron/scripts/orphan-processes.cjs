@@ -184,7 +184,7 @@ function findOrphanPids(processes, appKey, ownPids = [process.pid]) {
 // execFile's hard timeout bounds the helper; the outer deadline also bounds
 // waiting for its callback/stdio to close. A late callback cannot settle twice.
 function execFileText(command, args, {
-  execute = execFile, timeoutMs = 3000, reapMs = 500, maxBuffer = 16 * 1024 * 1024
+  execute = execFile, timeoutMs = 3000, reapMs = 500, maxBuffer = 16 * 1024 * 1024, env = process.env
 } = {}) {
   return new Promise((resolve, reject) => {
     let child;
@@ -197,7 +197,7 @@ function execFileText(command, args, {
     }, timeoutMs + reapMs);
     try {
       child = execute(command, args, {
-        windowsHide: true, maxBuffer, timeout: timeoutMs, killSignal: "SIGKILL"
+        windowsHide: true, maxBuffer, timeout: timeoutMs, killSignal: "SIGKILL", env
       }, (error, stdout) => {
         clearTimeout(deadline);
         if (error) reject(error);
@@ -253,8 +253,10 @@ async function listProcesses(platform = process.platform, appKey = "", run = exe
 
   // Both observations carry start time. Never join program/arguments by PID
   // alone: it may have been reused between the two ps commands.
-  const programs = parseGenerationColumns(await run("/bin/ps", ["-ax", "-o", "pid=,lstart=,comm="]));
-  const args = parseGenerationColumns(await run("/bin/ps", ["-axww", "-o", "pid=,lstart=,args="]));
+  // ps formats the start time for the user's locale; the parser expects C dates.
+  const options = { env: { ...process.env, LC_ALL: "C" } };
+  const programs = parseGenerationColumns(await run("/bin/ps", ["-ax", "-o", "pid=,lstart=,comm="], options));
+  const args = parseGenerationColumns(await run("/bin/ps", ["-axww", "-o", "pid=,lstart=,args="], options));
   return [...args].flatMap(([pid, entry]) => {
     const program = programs.get(pid);
     if (!program || program.generation !== entry.generation) {

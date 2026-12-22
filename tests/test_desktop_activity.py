@@ -3,6 +3,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from django.core.management import call_command
 from django.db import DEFAULT_DB_ALIAS, connections
 from django.tasks import TaskResultStatus
 from django_tasks_db.models import DBTaskResult
@@ -90,6 +91,26 @@ def test_activity_wildcard_serves_all_queues_on_the_default_backend(client, sett
     DBTaskResult.objects.filter(pk=served.id).update(queue_name="extra")
     DBTaskResult.objects.filter(pk=other_backend.id).update(backend_name="other")
 
+    assert client.get("/desktop/activity/").json() == {"running_tasks": 0, "queued_tasks": 1}
+
+
+@pytest.mark.django_db
+def test_startup_recovery_retires_only_running_entries_of_the_shell_worker(client):
+    running, ready, other_queue, other_backend = (
+        DBTaskResult.objects.filter(pk=run_simulated_task.enqueue(i).id) for i in range(4)
+    )
+    for entry in (running, other_queue, other_backend):
+        entry.update(status=TaskResultStatus.RUNNING)
+    other_queue.update(queue_name="unserved")
+    other_backend.update(backend_name="other")
+
+    call_command("recover_stale_routines")
+
+    assert running.get().status == TaskResultStatus.FAILED
+    assert running.get().task_result.errors[0].exception_class is RuntimeError
+    assert ready.get().status == TaskResultStatus.READY
+    assert other_queue.get().status == TaskResultStatus.RUNNING
+    assert other_backend.get().status == TaskResultStatus.RUNNING
     assert client.get("/desktop/activity/").json() == {"running_tasks": 0, "queued_tasks": 1}
 
 

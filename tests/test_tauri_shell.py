@@ -100,6 +100,7 @@ def test_tauri_runtime_lifecycle_guards() -> None:
     docs = (ROOT / "docs" / "shells" / "tauri.md").read_text()
 
     assert "DESKTOP_DJANGO_APP_VERSION" in runtime
+    assert 'command.env("PYTHONDONTWRITEBYTECODE", "1")' in runtime
     assert "fn state_dir_name" in runtime
     assert '"desktop_process_guard.py"' in runtime
     assert '"--watch-stdin"' in runtime

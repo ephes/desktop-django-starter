@@ -248,6 +248,17 @@ function updateUrls(targetRoot, metadata) {
     }
   }
 
+  // startproject's urls.py does not import settings, which the views below use.
+  if (!/^from django\.conf import (?:\([^)]*|[^\n#]*)\bsettings\b(?!\s+as\b)/m.test(source)) {
+    source = insertBeforeRegex(
+      source,
+      /^urlpatterns\s*=\s*\[/m,
+      "from django.conf import settings\n",
+      "from django.conf import settings\n",
+      urlsPath
+    );
+  }
+
   if (!source.includes("static_serve")) {
     source = insertBeforeRegex(
       source,
@@ -559,9 +570,39 @@ def bootstrap_packaged_runtime(
 
     media_root.mkdir(parents=True, exist_ok=True)
     if seed_media_path and seed_media_path.exists():
-        shutil.copytree(seed_media_path, media_root, dirs_exist_ok=True)
+        _copy_seed_media(seed_media_path, media_root)
 
     return database_path, media_root
+
+
+def _copy_seed_media(seed_media_path: Path, media_root: Path) -> None:
+    """Fill in missing seed files once; afterwards the media belong to the user.
+
+    The marker is written only after a complete copy, so an empty or interrupted
+    media directory is filled on the next start. It lives inside the media
+    directory to stay with the files when that directory is copied or removed.
+    """
+
+    marker = media_root / ".seed-media-complete"
+    if marker.exists():
+        return
+    shutil.copytree(
+        seed_media_path, media_root, dirs_exist_ok=True, copy_function=_copy_missing_file
+    )
+    marker.touch()
+
+
+def _copy_missing_file(source: str, target: str) -> None:
+    if os.path.lexists(target):
+        return
+    # Rename a finished copy into place: a file cut off by a crash would
+    # otherwise count as present on the next start.
+    temp_path = Path(target).with_name(f".seed-{secrets.token_hex(8)}.tmp")
+    try:
+        shutil.copy2(source, temp_path)
+        os.replace(temp_path, target)
+    finally:
+        temp_path.unlink(missing_ok=True)
 `;
 }
 

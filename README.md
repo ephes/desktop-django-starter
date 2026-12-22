@@ -27,8 +27,9 @@ Runnable starter slices:
   anywhere in the stable since that page loaded. Reload before confirming again.
   Run `just migrate` in development to install the SQLite inventory revision
   used by the confirmation. Packaged startup applies it automatically.
-- Desktop shell startup recovers abandoned demo routines after migrations and
-  after the previous shell worker has stopped. Regular Django and standalone
+- Desktop shell startup marks tasks interrupted by the last quit as failed, after
+  migrations and after the previous shell worker has stopped. Queued routines
+  stay queued and run on that start. Regular Django and standalone
   worker startup leave routine rows alone.
 - Start Routine admits at most 16 queued/running routines globally; a full queue
   returns a retryable refusal, shown on the page, without creating a routine or
@@ -425,7 +426,7 @@ Packaged mode still sets a small runtime environment at launch time:
   `TASKS["default"]["QUEUES"]`.
 - `DESKTOP_DJANGO_APP_VERSION` for the version-isolated state directory (`state/<version>/`)
 - `DESKTOP_DJANGO_AUTH_TOKEN` for the per-session shell-to-Django token; packaged settings refuse every request when it is missing, so a shell that forgets to pass it fails closed
-- `PYTHONDONTWRITEBYTECODE=1` in the Electron shell, so migrations, demo seeding, the server and the worker never write `__pycache__` files into the signed app bundle (that would break its code signature)
+- `PYTHONDONTWRITEBYTECODE=1` in the Electron and Tauri shells, so migrations, demo seeding, the server and the worker never write `__pycache__` files into the signed app bundle (that would break its code signature); staging ships precompiled bytecode instead
 - `PYTHONUNBUFFERED=1`
 
 Packaged settings create the app-data directory owner-only (`0700` on macOS and Linux), because it holds the SQLite database and the secret key. Django's request log redacts every token member in `/desktop-auth/bootstrap/?token=...` lines, including percent-encoded names and duplicate keys, so the Tauri and Positron bootstrap URL does not end up in terminal or system logs.

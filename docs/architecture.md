@@ -211,7 +211,8 @@ Current expected direction:
 Current staged backend contract:
 
 - the shared staged backend is materialized under `.stage/backend/` at the repo root during local packaged-like builds
-- builds use an owned private `.stage/.backend-build-*` tree and build-only app data; copying, downloads, installs, collectstatic and validation finish before publication
+- builds use an owned private `.stage/.backend-build-*` tree and build-only app data; copying, downloads, installs, collectstatic, bytecode compilation and validation finish before publication
+- staging compiles every bundled Python file with unchecked-hash bytecode. Packaged shells never write bytecode into the signed bundle, so without it each Python process would recompile its imports on every start; hashes instead of file times keep the bytecode valid when packaging or installing changes those times. Files that are not valid Python only cause a warning
 - recovery and publication share a short publisher claim. Publication renames the previous backend to `.stage/.backend-previous`; a subsequent invocation restores it before building if the live tree is missing. `.stage/runtime-data/` and unrelated staging entries are preserved
 - runtime symlinks are copied and chmodded in private sibling entries before replacement; copy/chmod failures retain the original link and target
 - `backend/manage.py` stays at the bundle root
@@ -396,9 +397,12 @@ Current launcher contract:
   metadata fails pending rows, but leaves running claims alone because a live
   worker may still finish. The shells run `recover_stale_routines` after
   migrations, with exclusive profile ownership and after the old worker has
-  stopped. It marks pending and running demo rows failed and leaves terminal
-  rows and the backend queue intact. Without the optional demo app recovery
-  succeeds immediately. A database error fails the command with a fixed
+  stopped. It marks running demo rows and running backend entries on the shell
+  worker's queues failed, so an interrupted task no longer counts as active on
+  the next quit. Queued routines and their backend entries stay and run on this
+  start; only a pending row without a backend ID, which never entered the
+  queue, is marked failed. Terminal rows stay intact. Without the optional demo
+  app only the backend entries are recovered. A database error fails the command with a fixed
   diagnostic. The shells report the startup failure before opening Django
   or the worker. Ordinary Django setup and standalone worker startup leave these
   rows alone. When using the development database, stop any manually launched

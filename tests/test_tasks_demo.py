@@ -851,9 +851,9 @@ def test_only_owned_restart_reconciles_active_routines(tmp_path):
             "ALTER TABLE tasks_demo_simulatedtask RENAME COLUMN unavailable_result TO result"
         )
         manage("recover_stale_routines")
-        rows = connection.execute(query).fetchall()
-        assert len(rows) == 2
-        assert all(status == "FAILED" and completed_at for status, completed_at in rows)
+        pending, running = connection.execute(query).fetchall()
+        assert pending == ("PENDING", None)
+        assert running[0] == "FAILED" and running[1]
 
 
 class TestStartupReconciliation:
@@ -875,15 +875,47 @@ class TestStartupReconciliation:
         ):
             call_command("recover_stale_routines")
 
-        is_installed.assert_called_once_with("tasks_demo")
+        assert is_installed.call_args_list == [
+            mock.call("django_tasks_db"),
+            mock.call("tasks_demo"),
+        ]
         update.assert_not_called()
 
-    def test_stale_pending_tasks_marked_failed(self):
-        task = SimulatedTask.objects.create(
-            label="Stale pending",
-            backend_task_id="stale-pending",
-            status=SimulatedTask.Status.PENDING,
-        )
+    def test_queued_routine_runs_after_restart(self):
+        task = SimulatedTask.objects.create(label="Queued")
+        backend = enqueue_demo_task(task)
+
+        call_command("recover_stale_routines")
+
+        task.refresh_from_db()
+        backend.refresh_from_db()
+        assert task.status == SimulatedTask.Status.PENDING
+        assert backend.status == TaskResultStatus.READY
+        with (
+            mock.patch("tasks_demo.tasks.time.sleep"),
+            mock.patch("tasks_demo.tasks.random.random", return_value=1.0),
+        ):
+            call_command("db_worker", batch=True, interval=0, verbosity=0, reload=False)
+        task.refresh_from_db()
+        assert task.status == SimulatedTask.Status.DONE
+
+    def test_interrupted_routine_and_its_queue_entry_fail(self, client):
+        task = SimulatedTask.objects.create(label="Interrupted")
+        backend = enqueue_demo_task(task)
+        backend.claim("previous-worker")
+        SimulatedTask.objects.filter(pk=task.pk).update(status=SimulatedTask.Status.RUNNING)
+
+        call_command("recover_stale_routines")
+
+        task.refresh_from_db()
+        backend.refresh_from_db()
+        assert task.status == SimulatedTask.Status.FAILED
+        assert backend.status == TaskResultStatus.FAILED
+        assert backend.finished_at is not None
+        assert client.get("/desktop/activity/").json() == {"running_tasks": 0, "queued_tasks": 0}
+
+    def test_pending_routine_that_never_entered_the_queue_fails(self):
+        task = SimulatedTask.objects.create(label="Never queued")
 
         call_command("recover_stale_routines")
 

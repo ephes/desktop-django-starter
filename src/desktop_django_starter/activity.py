@@ -6,11 +6,15 @@ import sqlite3
 from collections.abc import Iterator
 from contextlib import ExitStack, closing, contextmanager, nullcontext
 from time import monotonic
+from typing import TYPE_CHECKING
 
 from django.apps import apps
 from django.conf import settings
 from django.db import connections, router
-from django.db.models import Count, Q
+from django.db.models import Count, Q, QuerySet
+
+if TYPE_CHECKING:
+    from django_tasks_db.models import DBTaskResult
 
 
 @contextmanager
@@ -38,16 +42,8 @@ def _sqlite_activity_probe(alias: str, timeout: float) -> Iterator[None]:
             connections[alias] = original
 
 
-def background_task_counts(*, sqlite_timeout: float | None = None) -> dict[str, int]:
-    """Count running and queued tasks for the shell's database worker.
-
-    Shells use this to ask before quitting while work is still in flight.
-    Apps without the django-tasks-db backend report no tasks. The optional
-    timeout is for the Positron quit probe on a disposable SQLite connection.
-    """
-    if not apps.is_installed("django_tasks_db"):
-        return {"running_tasks": 0, "queued_tasks": 0}
-
+def served_active_tasks() -> QuerySet[DBTaskResult]:
+    """Queued and running entries on the queues of the shell's database worker."""
     from django.tasks import DEFAULT_TASK_BACKEND_ALIAS, TaskResultStatus
     from django_tasks_db.models import DBTaskResult
 
@@ -60,6 +56,22 @@ def background_task_counts(*, sqlite_timeout: float | None = None) -> dict[str, 
     queues = settings.DESKTOP_DJANGO_WORKER_QUEUES.split(",")
     if "*" not in queues:
         active = active.filter(queue_name__in=queues)
+    return active
+
+
+def background_task_counts(*, sqlite_timeout: float | None = None) -> dict[str, int]:
+    """Count running and queued tasks for the shell's database worker.
+
+    Shells use this to ask before quitting while work is still in flight.
+    Apps without the django-tasks-db backend report no tasks. The optional
+    timeout is for the Positron quit probe on a disposable SQLite connection.
+    """
+    if not apps.is_installed("django_tasks_db"):
+        return {"running_tasks": 0, "queued_tasks": 0}
+
+    from django.tasks import TaskResultStatus
+
+    active = served_active_tasks()
     alias = active.db
     probe = (
         _sqlite_activity_probe(alias, sqlite_timeout)

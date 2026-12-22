@@ -238,6 +238,31 @@ function runPackagedManageCommand(pythonExecutable, args) {
   });
 }
 
+// Packaged Python must not write bytecode into the signed app bundle, so ship
+// all of it: without valid bytecode every process recompiles its imports.
+// Unchecked hashes stay valid when packaging or installing changes file times.
+function compileBytecode(pythonExecutable) {
+  const result = spawnSync(
+    pythonExecutable,
+    [
+      // Isolated: PYTHONPYCACHEPREFIX or PYTHONOPTIMIZE would misplace the files.
+      "-I", "-m", "compileall", "-q", "-f",
+      "--invalidation-mode", "unchecked-hash",
+      // Keep the build machine's paths out of the shipped files.
+      "-s", backendRoot,
+      backendRoot
+    ],
+    { stdio: "inherit" }
+  );
+  if (result.error) {
+    throw result.error;
+  }
+  if (result.status !== 0) {
+    // Packages may ship templates or test data that are not valid Python.
+    process.stderr.write("warning: some bundled Python files could not be compiled to bytecode.\n");
+  }
+}
+
 function withBackendPublisher(action) {
   // Claim a unique name before listing contenders. Two live contenders cannot
   // both miss each other's claim. A dead owner's name can be removed without
@@ -349,6 +374,7 @@ try {
   writeRuntimeManifest(backendRoot, readRuntimeInfo(bundledPython));
   installBundledPackages(bundledPython, buildWheel());
   runPackagedManageCommand(bundledPython, ["collectstatic", "--noinput"]);
+  compileBytecode(bundledPython);
   validateBackend();
   withBackendPublisher(publishBackend);
 } catch (error) {

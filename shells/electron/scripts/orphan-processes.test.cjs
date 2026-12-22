@@ -160,6 +160,24 @@ test("POSIX inventory refuses two listings from different process generations", 
       : `321 Sun Nov 15 12:00:01 2026 ${candidate().commandLine}`), /identity changed/);
 });
 
+test("POSIX inventory works in a user locale with other date formats", { skip: process.platform === "win32" }, async t => {
+  const previous = process.env.LC_ALL;
+  process.env.LC_ALL = "de_DE.UTF-8";
+  try {
+    const processes = await listProcesses(process.platform, KEY, (command, args, options) => {
+      assert.equal(options.env.LC_ALL, "C");
+      return execFileText(command, args, options);
+    });
+    assert.ok(processes.some(entry => entry.pid === process.pid));
+  } catch (error) {
+    if (!/EPERM/.test(error.message)) throw error;
+    t.skip("Sandbox blocks /bin/ps; real inventory unavailable.");
+  } finally {
+    if (previous === undefined) delete process.env.LC_ALL;
+    else process.env.LC_ALL = previous;
+  }
+});
+
 for (const replacementAt of [0, 1]) {
   test(`PID replacement before signal boundary ${replacementAt} is never signalled`, async () => {
     const signals = [];

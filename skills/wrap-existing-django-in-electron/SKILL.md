@@ -210,24 +210,45 @@ Check for:
   on every startup.
   **Seed media must be handled the same way as the seed database.** If the target
   repo has committed uploads (e.g., `media/uploads/`) referenced by seeded data,
-  copy or symlink the seed media directory to the writable app-data `MEDIA_ROOT` on
+  copy the seed media directory to the writable app-data `MEDIA_ROOT` on
   first run, alongside the database copy. If `MEDIA_ROOT` points to an app-data path
   but the seed media is never copied there, pages that reference uploaded images or
   files will render broken assets. Add the media bootstrap to the same runtime helper
   that handles the database copy.
   The media bootstrap must handle the upgrade path: if the destination directory
   already exists but is empty or incomplete (e.g., from a prior broken install),
-  repopulate it rather than skipping the copy. Use this pattern:
+  add the missing files rather than skipping the copy. It must also run only
+  until it has completed once: settings load on every start, and a repeated copy
+  would overwrite files the user replaced and bring back files the user deleted.
+  Use this pattern:
   ```python
   def _copy_seed_tree(source: Path, target: Path) -> None:
-      if not source.exists():
+      marker = target / ".seed-media-complete"
+      if marker.exists() or not source.exists():
           return
       target.parent.mkdir(parents=True, exist_ok=True)
-      shutil.copytree(source, target, dirs_exist_ok=True)
+      shutil.copytree(source, target, dirs_exist_ok=True, copy_function=_copy_missing_file)
+      marker.touch()
+
+
+  def _copy_missing_file(source: str, target: str) -> None:
+      if os.path.lexists(target):
+          return
+      # Rename a finished copy into place, so an interrupted copy leaves no
+      # truncated file that would count as present on the next start.
+      temp_path = Path(target).with_name(f".seed-{secrets.token_hex(8)}.tmp")
+      try:
+          shutil.copy2(source, temp_path)
+          os.replace(temp_path, target)
+      finally:
+          temp_path.unlink(missing_ok=True)
   ```
   **Do not** use `if target.exists(): return` for seed media bootstrap. That guard
   silently fails for users who already ran a build that created the directory
-  without populating it.
+  without populating it. **Do not** call `shutil.copytree` with `dirs_exist_ok=True`
+  alone either: it replaces the user's files on every start. If an earlier wrap
+  made the app-data `MEDIA_ROOT` a symlink to the bundled seed directory, replace
+  that link with a real directory before copying; the bundle must stay unwritten.
 
 4. Add the smallest native surface.
 
@@ -509,7 +530,7 @@ bounded — no long-running processes.
    `Client().get("/health/")` returns 200. If it returns 400, `testserver` is
    missing from `ALLOWED_HOSTS` — add it and re-check.
 7. If the target repo has committed seed media (e.g., uploaded images referenced by
-   seeded data), verify the media bootstrap under packaged settings with two checks:
+   seeded data), verify the media bootstrap under packaged settings with three checks:
    **a.** Clean app-data: delete or use a fresh app-data directory, then use the Django
    test client to load a detail page that references a media file and GET the media
    URL. It must return 200.
@@ -518,10 +539,14 @@ bounded — no long-running processes.
    bootstrap code that only copies when the destination directory is missing (e.g.,
    a bare `if not dest.exists()` guard) but silently skips a stale or incomplete
    directory left by a prior install.
-   If either check returns 404, the seed media bootstrap is missing or incomplete.
+   **c.** User changes survive a restart: in the app-data media directory, overwrite
+   one seeded file and delete another, then load the packaged settings in a new
+   process. The changed file must keep its content and the deleted one must stay gone.
+   If check (a) or (b) returns 404, the seed media bootstrap is missing or incomplete.
    If probe (b) fails, inspect the runtime helper for a bare `target.exists()` early
-   return — that is the most common cause. Replace it with `shutil.copytree` using
-   `dirs_exist_ok=True` and re-check both cases.
+   return — that is the most common cause. If probe (c) fails, the helper copies on
+   every start. In both cases use the seed media pattern from the "seed data"
+   guidance above and re-check all three.
 8. Check that seed assets are not dirtied. If the target repo has a committed
    `db.sqlite3` or media directory, run `git status --short` scoped to those paths
    (e.g., `git status --short -- path/to/db.sqlite3 path/to/media/`) and verify no

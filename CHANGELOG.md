@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+- Keep the user's media in wrapped apps. The staged scaffold and the wrap skill
+  copied the seed media again on every start, which replaced files the user had
+  changed and brought deleted ones back. The copy now only adds missing files
+  and stops after it has completed once. Apps that are already wrapped need the
+  same change in their runtime helper; the pattern is in the skill's `SKILL.md`.
+
+- Stop asking about a running background task on every quit after one was
+  interrupted. Startup recovery now also fails the interrupted queue entry.
+
+- Run queued routines on the next start, as the quit prompt says, instead of
+  marking them failed.
+
+- Start Electron again after a crash when the environment sets a locale with
+  other date formats, such as `LANG=de_DE.UTF-8`, on macOS and Linux. Startup
+  stopped with "Backend recovery is unconfirmed".
+
+- Ship complete, file-time-independent bytecode with the staged backend, so
+  packaged Python processes no longer recompile their imports on every start.
+  The Tauri shell now also sets `PYTHONDONTWRITEBYTECODE=1` in packaged mode.
+
+- Import `settings` in the URLconf that the staged scaffold extends. Projects
+  created with `startproject` failed with a `NameError` after Stage 1.
+
 - Release the `desktop-django-starter` CLI as `0.1.8` on PyPI, the first CLI
   release since `0.1.6`. It skips `0.1.7`, which is the app's security line.
   It includes stricter `dds wrap` preflight (Node.js version check,

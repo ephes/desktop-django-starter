@@ -519,6 +519,12 @@ fn configure_manage_command(
             manage_args,
         ));
 
+    if runtime_mode == RuntimeMode::Packaged {
+        // The bundled runtime lives inside the signed app bundle. Writing
+        // __pycache__ files there at runtime would break its code signature.
+        command.env("PYTHONDONTWRITEBYTECODE", "1");
+    }
+
     Ok(command)
 }
 
