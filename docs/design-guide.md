@@ -63,7 +63,7 @@ All colors are CSS custom properties defined in `:root` in `app.css`. No hardcod
 - Panel toolbar: negative margin to span full panel width, `1.5rem` padding top and bottom
 - Table: full panel width via negative margins, cell padding `1rem`, first/last cell padding `1.5rem`
 - Logo: `4rem` with `margin: -1rem 0` to extend beyond topnav
-- Font: Play (Google Fonts, weights 400 and 700 only)
+- Font: Play, weights 400 and 700 only, shipped in `src/desktop_django_starter/static/desktop_django_starter/fonts/`. These are the unmodified files from the [Google Fonts repository](https://github.com/google/fonts/tree/main/ofl/play). Keep `OFL.txt` next to them, and do not subset them: the license reserves the name "Play" for the original
 
 ## Design Patterns
 

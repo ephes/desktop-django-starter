@@ -208,7 +208,7 @@ Current expected direction:
 - use Django-side static file serving in the simplest acceptable form for v1, rather than introducing an additional asset-serving layer in Electron unless it proves necessary
 - the staged local bundle now mirrors the future packaged layout by keeping the backend payload together and staging the interpreter under `backend/python/`
 - app icon source-of-truth now lives under `assets/brand/`, with generated Electron outputs written into `shells/electron/assets/icons/`, generated Tauri outputs written into `shells/tauri/src-tauri/icons/`, and generated Positron outputs written into `shells/positron/resources/`
-- the example app base template loads the Play font from Google Fonts via an external stylesheet link; in packaged or air-gapped mode the request will silently fail and the CSS font stack falls back to Helvetica Neue / Arial / sans-serif
+- the app ships the Play font under `src/desktop_django_starter/static/desktop_django_starter/fonts/`, and its pages load nothing from other servers. An external stylesheet blocks the first paint, so a network that accepts connections but never answers would leave the window empty. `base.html` preloads both weights because the shells' `no-store` responses make every page fetch them again; `splash.html` uses a relative URL that works when Electron opens it as a file and when Django serves it at `/splash/`
 
 Current staged backend contract:
 

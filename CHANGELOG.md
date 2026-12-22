@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Ship the Play font with the app instead of loading it from Google Fonts. Every
+  page waited for that stylesheet, so a network that accepted the connection but
+  never answered left the window empty for 30 seconds and kept Electron on its
+  splash screen. Pages look the same and no longer contact Google. The font's
+  license is in `fonts/OFL.txt` next to it.
+
 - Security: keep private files out of packages. Staging copied everything under
   the source folders and built the wheel in the checkout, so a package built on
   a developer's machine could contain an ignored `.env`, `db.sqlite3`, `media/`

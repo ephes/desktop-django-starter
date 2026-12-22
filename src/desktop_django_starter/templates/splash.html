@@ -4,17 +4,15 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Flying Stable</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link
-        rel="stylesheet"
-        href="https://fonts.googleapis.com/css2?family=Play:wght@400;700&display=swap"
-        media="print"
-        onload="this.media='all'">
-    <noscript>
-        <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Play:wght@400;700&display=swap">
-    </noscript>
     <style>
+        /* Electron opens this template as a file, Django serves it at /splash/.
+           The relative URL reaches the font both ways. */
+        @font-face {
+            font-family: "Play";
+            font-weight: 400;
+            src: url("../static/desktop_django_starter/fonts/Play-Regular.ttf") format("truetype");
+        }
+
         :root {
             --teal-bright: #4FC0BC;
             --teal-deep: #108D82;

@@ -91,7 +91,7 @@ Key elements of the current themed UI:
 - a splash screen at `/splash/` with animated logo and loading dots, now reused by Electron as the startup splash window
 - packaged app icons derived from the same Flying Stable pony mark, with the source art stored under `assets/brand/` and generated into `shells/electron/assets/icons/`
 - `django-browser-reload` for development auto-reload (local settings only)
-- Play font loaded from Google Fonts, falling back to Helvetica Neue / Arial / sans-serif in offline or packaged mode
+- Play font shipped with the app under the SIL Open Font License, so pages look the same offline and load nothing from other servers
 
 The theme is replaceable. When adapting this starter for a different project, the templates, CSS, and static assets are the seams where the visual identity lives.
 

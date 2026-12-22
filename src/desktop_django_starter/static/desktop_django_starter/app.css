@@ -1,3 +1,16 @@
+/* ── Font (license: fonts/OFL.txt) ───────────────────── */
+@font-face {
+    font-family: "Play";
+    font-weight: 400;
+    src: url("fonts/Play-Regular.ttf") format("truetype");
+}
+
+@font-face {
+    font-family: "Play";
+    font-weight: 700;
+    src: url("fonts/Play-Bold.ttf") format("truetype");
+}
+
 /* ── Palette & tokens ────────────────────────────────── */
 :root {
     color-scheme: light;
