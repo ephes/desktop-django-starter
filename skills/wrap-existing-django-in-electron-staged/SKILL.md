@@ -63,6 +63,10 @@ model edits:
 - known wrapped-template navigation affordances, such as a minimal back-to-list link for `django_resume` `headwind` pages
 - explicit target-side `just` shortcuts for `desktop-install`, `desktop-stage`, `desktop-packaged-start`, and `desktop-smoke`
 
+The scaffold uses a database or media folder as seed data only when git tracks
+it, and reports the ones it skips. The copied `stage-backend.cjs` packages only
+files that git tracks plus new files it does not ignore.
+
 No model should do that copy or exact-string boilerplate rewrite work.
 
 ### Stage 2: Electron Adaptation Only

@@ -786,6 +786,15 @@ That means a normal reinstall or manual update should replace the installed appl
 - **Disk use:** old state directories are kept and not pruned automatically. Removing `state/<version>/` for versions you will not roll back to is safe while the app is closed.
 - `state/<version>/state.json` records when the directory was created and what it was copied from.
 
+## What a local build packages
+
+A build from a developer checkout packages the files git tracks plus new files
+it does not ignore. `.env*`, SQLite and `media/` files come from the last commit,
+not from the working tree. It lists everything else it left out on stderr. Read that
+list before distributing: a file the app needs must be committed, and build
+output such as compiled frontend assets must not be ignored. Staging stops when
+git is missing or the project is not in a repository.
+
 ## Recovering a local backend rebuild
 
 A staging build keeps the last successful `.stage/backend` until its replacement

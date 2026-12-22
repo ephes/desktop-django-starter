@@ -102,6 +102,13 @@ a build. Keep the previous backend for rollback during publication. Materialize
 symlinks into private sibling entries before swapping them, preserving target
 mode and leaving the original link intact on copy or chmod failure.
 
+Take project files only from git's view of the checkout, for the staged tree and
+the wheel alike, because build backends do not all honor ignore rules. Include
+new files that git does not ignore so a build works before the first commit, but
+take `.env*`, SQLite and `media/` files from the last commit only, since local
+use adds and changes them. Stop without git: a list
+of private file names alone cannot recognize every private file.
+
 ## D-020: Admit complete direct state generations
 
 Keep the existing completion marker format, validate it before reuse/copy, and

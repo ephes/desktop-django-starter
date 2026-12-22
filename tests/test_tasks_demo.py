@@ -382,6 +382,8 @@ class TestTaskViews:
     def test_reconciliation_rejects_another_routines_completion(self, client, loader, status):
         owner = SimulatedTask.objects.create(label="Owner")
         backend = enqueue_demo_task(owner)
+        backend.started_at = timezone.now()
+        backend.save(update_fields=["started_at"])
         backend.set_successful(
             {
                 "status": SimulatedTask.Status.DONE,
@@ -397,6 +399,7 @@ class TestTaskViews:
         if loader == "poll":
             rows = client.get(reverse("tasks_demo:task-status")).json()["tasks"]
             assert {row["id"]: row["result"] for row in rows}[owner.pk] == "Owner's completion"
+            assert {row["id"]: row["started_at"] for row in rows}[other.pk] is None
         else:
             reconcile_task_with_backend(other)
 
@@ -408,6 +411,24 @@ class TestTaskViews:
             assert other.status == SimulatedTask.Status.RUNNING
             assert other.result is None
             assert other.completed_at is None
+
+    def test_task_status_reports_when_a_running_routine_started(self, client):
+        started = timezone.now()
+        running = SimulatedTask.objects.create(label="Running", status="RUNNING")
+        backend = enqueue_demo_task(running)
+        backend.status = TaskResultStatus.RUNNING
+        backend.started_at = started
+        backend.save(update_fields=["status", "started_at"])
+        SimulatedTask.objects.filter(pk=running.pk).update(created_at=started - timedelta(hours=9))
+        queued = SimulatedTask.objects.create(label="Queued")
+        enqueue_demo_task(queued)
+
+        rows = client.get(reverse("tasks_demo:task-status")).json()["tasks"]
+
+        assert {row["id"]: row["started_at"] for row in rows} == {
+            running.pk: started.isoformat(),
+            queued.pk: None,
+        }
 
     def test_task_status_marks_missing_backend_results_failed(self, client):
         task = SimulatedTask.objects.create(
@@ -746,6 +767,14 @@ const context = {
             return Promise.resolve({tasks: [{
                 id: 42, label: 'Still queued', status: 'PENDING',
                 created_at: new Date().toISOString(),
+            }, {
+                id: 43, label: 'Waited an hour', status: 'RUNNING',
+                created_at: new Date(Date.now() - 3600000).toISOString(),
+                started_at: new Date(Date.now() - 5000).toISOString(),
+            }, {
+                id: 44, label: 'Start unknown', status: 'RUNNING',
+                created_at: new Date(Date.now() - 3600000).toISOString(),
+                started_at: null,
             }]});
         }});
     },
@@ -761,6 +790,8 @@ setImmediate(() => {
     assert.equal(cancelled, 1);
     assert.match(container.innerHTML, /Still queued/);
     assert.match(container.innerHTML, /data-status="PENDING"/);
+    assert.match(container.innerHTML, /Waited an hour<\/div><div class="task-meta">[56]s</);
+    assert.match(container.innerHTML, /Start unknown<\/div><div class="task-meta">\u2026</);
     assert.equal(scheduled, 1);
     assert.ok(listeners['clear-tasks-btn']);
     if (OVERLAP) {

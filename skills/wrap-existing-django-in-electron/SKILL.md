@@ -200,8 +200,10 @@ Check for:
   The middleware must tolerate an unmigrated or uninitialized database — it may run
   during the health-check phase before migrations complete. Catch `OperationalError`
   or similar and fall through silently.
-- **seed data**: if the target repo has a committed `db.sqlite3` or media files,
-  treat them as immutable inputs. In packaged settings, copy the seed database to
+- **seed data**: only files that `git ls-files` lists are seed data. An ignored or
+  untracked `db.sqlite3` or `media/` is the developer's private data and must never
+  be packaged or copied into an install. If the target repo has a committed
+  `db.sqlite3` or media files, treat them as immutable inputs. In packaged settings, copy the seed database to
   the writable app-data directory on first run or when the writable copy is missing,
   rather than writing to the committed file. This prevents smoke tests and desktop-dev
   runs from dirtying the working tree. If the project uses fixtures (JSON/YAML via
@@ -243,6 +245,8 @@ Check for:
       finally:
           temp_path.unlink(missing_ok=True)
   ```
+  Copy the seed database with `_copy_missing_file` as well: a plain copy that is
+  interrupted leaves a truncated database that the next start takes for complete.
   **Do not** use `if target.exists(): return` for seed media bootstrap. That guard
   silently fails for users who already ran a build that created the directory
   without populating it. **Do not** call `shutil.copytree` with `dirs_exist_ok=True`
@@ -361,6 +365,11 @@ target-project/
 └── .github/workflows/                       # (optional — see completeness checklist)
     └── desktop-packages.yml                 # cross-platform packaging CI
 ```
+
+In `stage-backend.cjs`, change only the copied paths and keep reading them from
+`sourceRoot`: it holds what git tracks plus new files it does not ignore. Copying
+from `repoRoot`, or building the wheel there, ships the developer's `.env`, database
+and uploads. Check the list of left-out files that staging prints.
 
 `main.js` starts backend processes through `desktop_process_guard.py` when it finds it
 (next to `manage.py` in packaged mode, in `electron/scripts/` in development) and falls

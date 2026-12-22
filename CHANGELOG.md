@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- Security: keep private files out of packages. Staging copied everything under
+  the source folders and built the wheel in the checkout, so a package built on
+  a developer's machine could contain an ignored `.env`, `db.sqlite3`, `media/`
+  or `local_settings.py`, and the staged scaffold made the local database the
+  seed of every new install. Staging now takes only files that git tracks, plus
+  new files that it does not ignore, reports what it left out, and stops
+  without git or outside a repository. Files named `.env*`, SQLite databases and
+  `media/` ship only in their committed version. The staged scaffold uses only committed
+  seed data. Apps that are already wrapped need the new `stage-backend.cjs`;
+  check packages built from a local checkout for these files.
+
+- Keep the staged scaffold from breaking `urls.py` or `settings.py` when their
+  imports span several lines or end in a comment.
+
+- Copy the seed database of a wrapped app in one step. An interrupted first
+  start left a truncated database that later starts took for complete.
+
+- Show how long a running routine has been running, without the time it spent
+  in the queue.
+
 - Keep the user's media in wrapped apps. The staged scaffold and the wrap skill
   copied the seed media again on every start, which replaced files the user had
   changed and brought deleted ones back. The copy now only adds missing files

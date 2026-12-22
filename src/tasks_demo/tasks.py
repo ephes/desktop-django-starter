@@ -141,8 +141,10 @@ def visible_tasks() -> list[SimulatedTask]:
         backend_row.traceback = backend_row.traceback_preview
         return backend_row.task_result
 
+    started_at = {}
     for row in active:
         reconcile_task_with_backend(row, result_loader=load_result)
+        started_at[row.pk] = row.started_at
 
     writer_rows = SimulatedTask.objects.using(router.db_for_write(SimulatedTask))
     # Queue observations can outlive a routine's claim, completion, or clear.
@@ -165,6 +167,8 @@ def visible_tasks() -> list[SimulatedTask]:
         if row.status in {SimulatedTask.Status.PENDING, SimulatedTask.Status.RUNNING}
         and row.pk not in history_ids
     ]
+    for row in active:
+        row.started_at = started_at.get(row.pk)
     return sorted(active + history, key=lambda row: (row.created_at, row.pk), reverse=True)
 
 
@@ -268,6 +272,7 @@ def reconcile_task_with_backend(
 
     if backend_result.status in {TaskResultStatus.READY, TaskResultStatus.RUNNING}:
         # Only the worker may claim the demo row; polling cannot reset a claim.
+        task_row.started_at = backend_result.started_at
         return task_row
 
     if backend_result.status == TaskResultStatus.FAILED:

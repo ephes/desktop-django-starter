@@ -133,7 +133,7 @@
 
     function metaText(task) {
         if (task.status === "PENDING") return "queued";
-        if (task.status === "RUNNING") return elapsedSince(task.created_at);
+        if (task.status === "RUNNING") return elapsedSince(task.started_at) || "\u2026";
         let text = "";
         if (task.duration != null) text += task.duration + "s";
         if (task.completed_at) {

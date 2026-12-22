@@ -60,6 +60,7 @@ Location: `src/tasks_demo/`
         "result": null,
         "duration": null,
         "created_at": "2026-03-30T14:22:01Z",
+        "started_at": "2026-03-30T14:22:02Z",
         "completed_at": null
       },
       {
@@ -69,12 +70,13 @@ Location: `src/tasks_demo/`
         "result": "Routine complete: every stall passed inspection.",
         "duration": 6.2,
         "created_at": "2026-03-30T14:20:50Z",
+        "started_at": null,
         "completed_at": "2026-03-30T14:20:56Z"
       }
     ]
   }
   ```
-  Returns all tasks ordered newest first. The frontend uses `created_at` to compute elapsed time for running tasks and relative completion time for finished tasks.
+  Returns all tasks ordered newest first. The frontend uses `started_at` (from the queue entry, set only while a task runs) to compute elapsed time for running tasks and `completed_at` for the relative completion time of finished tasks.
 
 ### URLs (under `/tasks/`)
 

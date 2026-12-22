@@ -7,6 +7,19 @@ const assert = require('node:assert/strict');
 
 const scriptRoot = path.resolve(__dirname, '../../scripts');
 
+function git(cwd, ...args) {
+  const identity = ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid'];
+  const result = spawnSync('git', [...identity, ...args], { cwd, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+}
+
+function write(root, files) {
+  for (const [name, text] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
+    fs.writeFileSync(path.join(root, name), text);
+  }
+}
+
 function fixture(fn) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dds-stage-')));
   try {
@@ -59,6 +72,9 @@ fs.renameSync = (source, dest) => {
   }
 };
 require('node:child_process').spawnSync = (command, args, options = {}) => {
+  if (command === 'git') {
+    return realSpawn(fail === 'no-git' ? 'git-is-not-installed' : command, args, options);
+  }
   const operation = args[0] === 'manage.py' ? args[1] : args.slice(0, 2).join(' ');
   fs.appendFileSync(path.join(root, 'trace'), operation + '\\n');
   if ((['download', 'download-cleanup'].includes(fail) && operation === 'python install') ||
@@ -80,6 +96,9 @@ require('node:child_process').spawnSync = (command, args, options = {}) => {
     const pythonRoot = process.platform === 'win32' ? path.dirname(command) : path.dirname(path.dirname(command));
     return { status: 0, stdout: JSON.stringify({ version: '3.14.0', root: pythonRoot, executable: command, purelib: path.join(pythonRoot, "lib/site-packages"), scripts: path.join(pythonRoot, "bin") }) };
   } else if (args[0] === 'build') {
+    // What a build backend without ignore rules would put into the wheel.
+    const inputs = fs.readdirSync(options.cwd, { recursive: true }).map(name => name.split(path.sep).join('/'));
+    fs.writeFileSync(path.join(root, 'wheel-inputs'), inputs.join('\\n'));
     fs.writeFileSync(path.join(args[args.indexOf('--out-dir') + 1], 'synthetic.whl'), 'wheel');
   } else if (operation === 'collectstatic') {
     fs.mkdirSync(path.join(options.env.DESKTOP_DJANGO_BUNDLE_DIR, 'staticfiles'));
@@ -90,6 +109,10 @@ require('node:child_process').spawnSync = (command, args, options = {}) => {
 };
 require('./scripts/stage-backend.cjs');
 `);
+    git(root, 'init', '-q');
+    fs.writeFileSync(path.join(root, '.git/info/exclude'), '/.stage/\n/trace\n/wheel-inputs\n');
+    git(root, 'add', '-A');
+    git(root, 'commit', '-q', '--no-verify', '-m', 'Synthetic project');
     fn(root);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
@@ -153,6 +176,135 @@ test('staged Python ships bytecode that does not depend on file times or build p
   assert.equal(bytecode.readUInt32LE(4), 1);
   assert.equal(bytecode.includes('.backend-build-'), false);
 }));
+
+test('staging packages only files git knows', () => fixture(root => {
+  // Neither the ignore rules nor a local, not yet ignored database may leak.
+  write(root, {
+    '.gitignore': '.env\nlocal_settings.py\nmedia/*\n!media/seed.txt\n',
+    'src/app/committed.sqlite3': 'seed',
+    'src/app/media/seed.txt': 'seed',
+    'src/gone.txt': 'deleted later'
+  });
+  git(root, 'add', '-A');
+  git(root, 'commit', '-q', '--no-verify', '-m', 'Synthetic seed');
+  fs.unlinkSync(path.join(root, 'src/gone.txt'));
+  write(root, {
+    '.env': 'secret',
+    'src/app/.env': 'secret',
+    'src/app/local_settings.py': 'secret',
+    'src/app/media/private.txt': 'secret',
+    'src/app/db.sqlite3': 'secret',
+    'src/app/db.sqlite3-wal': 'secret',
+    'src/app/.env.local': 'secret',
+    'src/app/packaged_settings.py': 'DEBUG = False\n',
+    'src/app/ünï code.txt': 'new',
+    'src/app/added.sqlite3': 'secret',
+    // Local use changes the committed seed; hiding that from git is common.
+    'src/app/committed.sqlite3': 'secret'
+  });
+  git(root, 'add', 'src/app/added.sqlite3');
+  git(root, 'update-index', '--assume-unchanged', 'src/app/committed.sqlite3');
+  const result = run(root, 'success');
+  assert.equal(result.status, 0, result.stderr);
+
+  const staged = fs.readdirSync(path.join(root, '.stage/backend/src'), { recursive: true })
+    .map(name => name.split(path.sep).join('/').normalize('NFC')).filter(name => !name.includes('__pycache__')).sort();
+  assert.deepEqual(staged, [
+    'app', 'app/committed.sqlite3', 'app/media', 'app/media/seed.txt',
+    'app/packaged_settings.py', 'app/ünï code.txt', 'new.txt'
+  ]);
+  assert.equal(fs.readFileSync(path.join(root, '.stage/backend/src/app/committed.sqlite3'), 'utf8'), 'seed');
+  const wheelInputs = fs.readFileSync(path.join(root, 'wheel-inputs'), 'utf8').split('\n');
+  assert.ok(wheelInputs.includes('src/app/packaged_settings.py'));
+  for (const name of ['.env', 'src/app/.env', 'src/app/local_settings.py', 'src/app/media/private.txt',
+    'src/app/db.sqlite3', 'src/app/db.sqlite3-wal', 'src/app/.env.local', 'src/app/added.sqlite3']) {
+    assert.ok(!wheelInputs.includes(name), name);
+    assert.ok(result.stderr.includes(`- ${name}\n`), `${name} is not reported: ${result.stderr}`);
+  }
+  assert.ok(!wheelInputs.some(name => name.startsWith('.stage')));
+}));
+
+test('staging copies link contents but nothing from outside the packaged sources', { skip: process.platform === 'win32' }, () => fixture(root => {
+  write(root, { '.gitignore': '.env\n', 'assets/logo.txt': 'logo', '.env': 'secret' });
+  fs.symlinkSync('../assets', path.join(root, 'src/assets'));
+  fs.symlinkSync('../assets/logo.txt', path.join(root, 'src/logo.txt'));
+  fs.symlinkSync('../.env', path.join(root, 'src/settings.txt'));
+  fs.symlinkSync(path.join(root, '.env'), path.join(root, 'src/absolute.txt'));
+  fs.symlinkSync('../uploads', path.join(root, 'src/media'));
+  write(root, { 'uploads/committed.txt': 'seed' });
+  git(root, 'add', '-A');
+  git(root, 'commit', '-q', '--no-verify', '-m', 'Synthetic links');
+  write(root, { 'uploads/private.txt': 'secret' });
+  const result = run(root, 'success');
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stderr, /- src\/media\n/);
+  const source = path.join(root, '.stage/backend/src');
+  assert.deepEqual(fs.readdirSync(source).sort(), ['assets', 'logo.txt', 'new.txt']);
+  assert.ok(fs.lstatSync(path.join(source, 'logo.txt')).isFile());
+  assert.ok(fs.lstatSync(path.join(source, 'assets')).isDirectory());
+  assert.equal(fs.readFileSync(path.join(source, 'assets/logo.txt'), 'utf8'), 'logo');
+  assert.match(result.stderr, /- src\/settings\.txt/);
+  assert.match(result.stderr, /- src\/absolute\.txt/);
+}));
+
+test('staging never decrypts a committed private file but resolves LFS', () => fixture(root => {
+  write(root, {
+    '.gitattributes': '.env filter=crypt\nseed.sqlite3 filter=lfs\n', 'src/.env': 'cipher', 'src/seed.sqlite3': 'pointer'
+  });
+  git(root, 'add', '-A');
+  git(root, 'commit', '-q', '--no-verify', '-m', 'Synthetic filters');
+  for (const name of ['crypt', 'lfs']) git(root, 'config', `filter.${name}.smudge`, `echo ${name}-output`);
+  const result = run(root, 'success');
+  assert.equal(result.status, 0, result.stderr);
+  const source = path.join(root, '.stage/backend/src');
+  assert.equal(fs.readFileSync(path.join(source, '.env'), 'utf8'), 'cipher');
+  assert.match(fs.readFileSync(path.join(source, 'seed.sqlite3'), 'utf8'), /lfs-output/);
+}));
+
+test('staging works before the first commit but ships no private file then', () => fixture(root => {
+  fs.rmSync(path.join(root, '.git/refs/heads'), { recursive: true });
+  fs.mkdirSync(path.join(root, '.git/refs/heads'));
+  write(root, { 'src/.env': 'secret' });
+  git(root, 'add', '-A');
+  const result = run(root, 'success');
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(fs.readdirSync(path.join(root, '.stage/backend/src')), ['new.txt']);
+  assert.match(result.stderr, /- src\/\.env/);
+}));
+
+test('staging applies the same rule inside submodules', () => fixture(root => {
+  const library = path.join(root, 'src/media');
+  write(library, { 'code.txt': 'code', '.gitignore': '.env\n' });
+  git(library, 'init', '-q');
+  git(library, 'add', '-A');
+  git(library, 'commit', '-q', '--no-verify', '-m', 'Synthetic library');
+  git(root, '-c', 'advice.addEmbeddedRepo=false', 'add', 'src/media');
+  write(library, { '.env': 'secret', 'upload.txt': 'secret' });
+  const result = run(root, 'success');
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(fs.readdirSync(path.join(root, '.stage/backend/src/media')).sort(), ['.gitignore', 'code.txt']);
+  assert.match(result.stderr, /- src\/media\/\.env/);
+  assert.match(result.stderr, /- src\/media\/upload\.txt/);
+}));
+
+for (const reason of ['no-git', 'no-repository', 'ignored-project']) {
+  test(`staging refuses to package without git's file list: ${reason}`, () => fixture(root => {
+    if (reason === 'no-repository') fs.rmSync(path.join(root, '.git'), { recursive: true });
+    let project = root;
+    if (reason === 'ignored-project') {
+      project = path.join(root, 'ignored');
+      for (const name of ['scripts', 'src', 'manage.py', 'runner.cjs']) {
+        fs.cpSync(path.join(root, name), path.join(project, name), { recursive: true });
+      }
+      fs.writeFileSync(path.join(root, '.gitignore'), 'ignored/\n');
+    }
+    const result = run(project, reason);
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, /Staging needs git/);
+    assert.equal(fs.existsSync(path.join(project, 'trace')), false);
+    if (project === root) preserved(root);
+  }));
+}
 
 function interrupt(root, point) {
   const result = run(root, point);

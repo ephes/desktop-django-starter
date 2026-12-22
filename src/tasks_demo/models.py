@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from django.db import models
 
 
@@ -31,6 +33,9 @@ class SimulatedTask(models.Model):
     duration = models.FloatField(blank=True, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
     completed_at = models.DateTimeField(blank=True, null=True)
+
+    # Not a column: reconciliation fills it from the queue entry.
+    started_at: datetime | None = None
 
     class Meta:
         ordering = ["-created_at"]

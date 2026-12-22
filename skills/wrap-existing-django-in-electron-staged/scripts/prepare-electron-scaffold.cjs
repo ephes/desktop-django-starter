@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+const { execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -20,7 +21,7 @@ const STARTER_TEMPLATE_CHECKSUMS = {
   "main.js": "52af6c1bab35f87a80c883f9a9eabd26a7acd6b097668e647ada10ca86cd5bd7",
   "scripts/electron-builder-config.cjs": "d273efe85f67cdffe611fd35b78cadd42457c665ebd8aec297d293b5fdb5680b",
   "scripts/launch-electron.cjs": "c383e90dc8ab279dcff53f4ba67375e17917bc7878df13a0a12e1b5244b9b0da",
-  "scripts/stage-backend.cjs": "90673825018d3ebe4f18f0212da620882ef7d435658391a12b9fa335e1709a49",
+  "scripts/stage-backend.cjs": "e482345867057374be6dfa0086ddeba69c0f7f6b051ce673da5d12c02cd881b3",
   "scripts/bundled-python.cjs": "bec1618edaa0288e5f55318e193d0418ade06f48fcde0d13fcb08098577540fc"
 };
 
@@ -138,14 +139,14 @@ function toIdentifier(slug) {
   return slug.replace(/-/g, "_") || "desktop_django_app";
 }
 
-function repoJoin(relativePath) {
+function sourceJoin(relativePath) {
   const normalized = normalizeRelative(relativePath);
   if (!normalized || normalized === ".") {
-    return "repoRoot";
+    return "sourceRoot";
   }
 
   const parts = normalized.split("/").map((part) => JSON.stringify(part)).join(", ");
-  return `path.join(repoRoot, ${parts})`;
+  return `path.join(sourceRoot, ${parts})`;
 }
 
 function backendJoin(relativePath) {
@@ -286,6 +287,23 @@ function findManageCandidates(targetRoot) {
   return candidates;
 }
 
+// Staging leaves out what git ignores; local data must not become seed data.
+function isPackaged(targetRoot, relativePath) {
+  if (!fs.existsSync(path.join(targetRoot, relativePath))) {
+    return false;
+  }
+
+  const tracked = execFileSync(
+    "git",
+    ["-C", targetRoot, "--literal-pathspecs", "ls-files", "-z", "--", relativePath],
+    { maxBuffer: 256 * 1024 * 1024 }
+  );
+  if (tracked.length === 0) {
+    process.stderr.write(`Not packaging ${relativePath}: git does not track it.\n`);
+  }
+  return tracked.length > 0;
+}
+
 function inferTargetConfig(targetRoot) {
   const manageCandidates = findManageCandidates(targetRoot)
     .filter((candidate) => candidate.settingsModule);
@@ -314,7 +332,7 @@ function inferTargetConfig(targetRoot) {
     packagedRoots.push(manageRoot);
   }
 
-  if (fs.existsSync(path.join(targetRoot, "src"))) {
+  if (isPackaged(targetRoot, "src")) {
     packagedRoots.push("src");
   }
 
@@ -341,8 +359,8 @@ function inferTargetConfig(targetRoot) {
     desktopMiddlewarePath: resolveModuleFilePath(manageRoot, `${settingsLayout.projectPackageModule}.desktop_middleware`),
     desktopRuntimePath: resolveModuleFilePath(manageRoot, `${settingsLayout.projectPackageModule}.desktop_runtime`),
     packagedRoots,
-    seedDatabasePath: fs.existsSync(path.join(targetRoot, seedDatabasePath)) ? seedDatabasePath : null,
-    seedMediaPath: fs.existsSync(path.join(targetRoot, seedMediaPath)) ? seedMediaPath : null
+    seedDatabasePath: isPackaged(targetRoot, seedDatabasePath) ? seedDatabasePath : null,
+    seedMediaPath: isPackaged(targetRoot, seedMediaPath) ? seedMediaPath : null
   };
 }
 
@@ -777,15 +795,15 @@ function updateStageBackendScript(electronRoot, targetConfig) {
     stageBackendPath
   );
   const stagedCopyLines = [
-    `  fs.cpSync(${repoJoin(targetConfig.developmentManagePath)}, path.join(backendRoot, "manage.py"));`,
+    `  fs.cpSync(${sourceJoin(targetConfig.developmentManagePath)}, path.join(backendRoot, "manage.py"));`,
     ...targetConfig.packagedRoots.map((relativePath) => (
-      `  fs.cpSync(${repoJoin(relativePath)}, ${backendJoin(relativePath)}, { recursive: true });`
+      `  fs.cpSync(${sourceJoin(relativePath)}, ${backendJoin(relativePath)}, { recursive: true, dereference: true });`
     ))
   ].join("\n");
   source = replaceRequired(
     source,
-    '  fs.cpSync(path.join(repoRoot, "manage.py"), path.join(backendRoot, "manage.py"));\n'
-      + '  fs.cpSync(path.join(repoRoot, "src"), path.join(backendRoot, "src"), { recursive: true });',
+    '  fs.cpSync(path.join(sourceRoot, "manage.py"), path.join(backendRoot, "manage.py"));\n'
+      + '  fs.cpSync(path.join(sourceRoot, "src"), path.join(backendRoot, "src"), { recursive: true, dereference: true });',
     stagedCopyLines,
     stageBackendPath
   );

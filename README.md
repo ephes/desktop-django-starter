@@ -404,6 +404,8 @@ Electron and Tauri packaged mode read `runtime-manifest.json` to locate the bund
 
 The shell-neutral staging build now lives in `scripts/stage-backend.cjs`, which writes the staged backend once at the repo root so later shells can consume the same contract.
 
+Staging needs `git` and a repository. It stages and builds the wheel from a private copy that holds the files git tracks plus new files it does not ignore, so an ignored `.env`, local database, upload or `local_settings.py` never reaches a package. Files named `.env*`, SQLite databases and `media/` ship only in their committed version, whatever local use changed. Staging lists what it left out; commit a file to ship it. Without git it stops.
+
 Electron and Tauri now supervise two backend commands from that staged bundle:
 
 - `manage.py runserver ...` for the local web app

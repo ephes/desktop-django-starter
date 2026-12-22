@@ -143,15 +143,6 @@ function updateSettings(targetRoot, metadata) {
   let source = readRequired(settingsPath);
   const desktopModule = `${metadata.django.packageModule}.desktop_middleware`;
 
-  if (!source.includes("import os\n") && !source.includes("import os\r\n")) {
-    source = insertAfterRegex(
-      source,
-      /^(?:from .+\n|import .+\n)+/m,
-      "import os\n",
-      "import os\n",
-      settingsPath
-    );
-  }
   source = insertAfterRegex(
     source,
     /^\s*['"]django\.middleware\.security\.SecurityMiddleware['"],\r?\n/m,
@@ -175,7 +166,8 @@ function updateSettings(targetRoot, metadata) {
   );
   source = appendBlockIfMissing(
     source,
-    'DESKTOP_ALLOWED_HOSTS = ["localhost", "127.0.0.1", "::1", "testserver"]\n'
+    (/^import os\s*(?:[,;#]|$)/m.test(source) ? "" : "import os\n\n")
+      + 'DESKTOP_ALLOWED_HOSTS = ["localhost", "127.0.0.1", "::1", "testserver"]\n'
       + '_desktop_existing_allowed_hosts = globals().get("ALLOWED_HOSTS", [])\n'
       + 'if isinstance(_desktop_existing_allowed_hosts, str):\n'
       + '    _desktop_existing_allowed_hosts = [_desktop_existing_allowed_hosts]\n'
@@ -204,48 +196,13 @@ function updateUrls(targetRoot, metadata) {
   const urlsPath = path.join(targetRoot, metadata.django.urlsPath);
   let source = readRequired(urlsPath);
 
-  if (!source.includes("JsonResponse")) {
-    if (source.includes("from django.http import")) {
-      source = source.replace(
-        /^from django\.http import ([^\n]+)$/m,
-        (_match, names) => {
-          const nameSet = new Set(names.split(",").map((name) => name.trim()).filter(Boolean));
-          for (const name of ["Http404", "HttpRequest", "HttpResponse", "JsonResponse"]) {
-            nameSet.add(name);
-          }
-          return `from django.http import ${Array.from(nameSet).join(", ")}`;
-        }
-      );
-    } else {
-      source = insertBeforeRegex(
-        source,
-        /^urlpatterns\s*=\s*\[/m,
-        "from django.http import Http404, HttpRequest, HttpResponse, JsonResponse\n",
-        "from django.http import Http404, HttpRequest, HttpResponse, JsonResponse",
-        urlsPath
-      );
-    }
-  }
-
-  if (!source.includes("re_path")) {
-    if (source.includes("from django.urls import")) {
-      source = source.replace(
-        /^from django\.urls import ([^\n]+)$/m,
-        (_match, names) => {
-          const nameSet = new Set(names.split(",").map((name) => name.trim()).filter(Boolean));
-          nameSet.add("re_path");
-          return `from django.urls import ${Array.from(nameSet).join(", ")}`;
-        }
-      );
-    } else {
-      source = insertBeforeRegex(
-        source,
-        /^urlpatterns\s*=\s*\[/m,
-        "from django.urls import re_path\n",
-        "from django.urls import re_path",
-        urlsPath
-      );
-    }
+  // Add separate import lines: the target's own imports may span lines or end
+  // in a comment, and may cover only some of these names.
+  for (const line of [
+    "from django.http import Http404, HttpRequest, HttpResponse, JsonResponse\n",
+    "from django.urls import re_path\n"
+  ]) {
+    source = insertBeforeRegex(source, /^urlpatterns\s*=\s*\[/m, line, `\n${line}`, urlsPath);
   }
 
   // startproject's urls.py does not import settings, which the views below use.
@@ -566,7 +523,7 @@ def bootstrap_packaged_runtime(
     if not database_path.exists():
         database_path.parent.mkdir(parents=True, exist_ok=True)
         if seed_database_path and seed_database_path.exists():
-            shutil.copy2(seed_database_path, database_path)
+            _copy_missing_file(str(seed_database_path), str(database_path))
 
     media_root.mkdir(parents=True, exist_ok=True)
     if seed_media_path and seed_media_path.exists():
