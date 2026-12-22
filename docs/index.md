@@ -65,6 +65,7 @@ Tasks Demo Design <superpowers/specs/2026-03-30-tasks-demo-frontend-design>
 - `just docs` builds the documentation and opens it locally
 - `just docs-serve` starts a live-reloading docs server
 - `just test` runs the backend and docs test suite
+- `just stage-sources` writes the filtered copy of the project files that Positron and `just build` package
 - `just build` builds the Python package metadata scaffold
 
 ## Staged Runtime Contract

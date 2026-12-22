@@ -42,9 +42,11 @@ author_email = "jochen@wersdoerfer.de"
 formal_name = "Desktop Django Starter Positron"
 description = "Experimental Positron shell for the shared Django starter."
 long_description = """An experimental BeeWare Positron shell that keeps the shared Django code under ../../src and runs Django plus the optional task worker in-process. It is useful for local shell validation and local macOS bundle packaging, but it does not claim release parity with the Electron baseline."""
+# Written by scripts/stage-sources.cjs. Briefcase copies these folders whole, so
+# never point it at the checkout, which may hold a .env, database or uploads.
 sources = [
-    "src/desktop_django_starter_positron",
-    "../../src",
+    "../../.stage/source/shells/positron/src/desktop_django_starter_positron",
+    "../../.stage/source/src",
 ]
 test_sources = []
 requires = [

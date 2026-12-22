@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -125,6 +126,8 @@ def test_ignored_local_data_is_neither_seed_nor_packaged(tmp_path: Path) -> None
     stager = (tmp_path / "electron" / "scripts" / "stage-backend.cjs").read_text()
     assert 'path.join(sourceRoot, "example")' in stager
     assert "cpSync(path.join(repoRoot" not in stager
+    for helper in re.findall(r'require\("\./([^"]+)"\)', stager):
+        assert (tmp_path / "electron" / "scripts" / helper).is_file(), helper
 
 
 def test_interrupted_seed_database_copy_is_repeated(tmp_path: Path) -> None:

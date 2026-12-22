@@ -8,10 +8,20 @@
   or `local_settings.py`, and the staged scaffold made the local database the
   seed of every new install. Staging now takes only files that git tracks, plus
   new files that it does not ignore, reports what it left out, and stops
-  without git or outside a repository. Files named `.env*`, SQLite databases and
-  `media/` ship only in their committed version. The staged scaffold uses only committed
-  seed data. Apps that are already wrapped need the new `stage-backend.cjs`;
-  check packages built from a local checkout for these files.
+  without git or outside a repository. Files named `.env*`, `local_settings.py` or
+  `secret_key`, SQLite databases and `media/` ship only in their committed version. The staged scaffold uses only committed
+  seed data. Apps that are already wrapped need the new `stage-backend.cjs` and
+  `project-files.cjs`; check packages built from a local checkout for these files.
+
+- Security: close the same gap in the other local builds. Briefcase copied
+  `src/` whole into the Positron app, including an ignored `.env`, database or
+  uploads, and `just positron-build` kept the code of the previous build. Both
+  Positron and `just build` now read the filtered copy that `just stage-sources`
+  writes, and every Positron build replaces the packaged code. Tauri embeds only
+  its two named pages instead of everything in `shells/tauri/src/`.
+  `just cli-build` refuses files that the last commit does not contain. The CLI
+  packages on PyPI up to 0.1.8 contain no such files. Check Positron apps built
+  before this change.
 
 - Keep the staged scaffold from breaking `urls.py` or `settings.py` when their
   imports span several lines or end in a comment.

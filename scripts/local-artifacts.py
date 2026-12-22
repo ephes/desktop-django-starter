@@ -258,6 +258,34 @@ def validate_cli_distributions(staged: Path) -> None:
                 raise tarfile.ReadError("Unexpected data after CLI source distribution end marker.")
 
 
+def validate_cli_sources(sdist: Path, cli: Path) -> None:
+    """Refuse files missing from the last commit, such as a local .env or database."""
+    listing = subprocess.run(
+        ["git", "ls-tree", "-r", "-z", "--name-only", "--full-tree", "HEAD"],
+        cwd=cli,
+        stdout=subprocess.PIPE,
+        check=True,
+    ).stdout.decode()
+    committed = set(listing.split("\0"))
+    assets = "src/dds/_assets/"
+    unknown = []
+    with tarfile.open(sdist) as archive:
+        for member in archive:
+            name = member.name.partition("/")[2]
+            # The build generates PKG-INFO and copies the repository's .gitignore.
+            if member.isdir() or name in {"PKG-INFO", ".gitignore"}:
+                continue
+            # Assets are copies of files elsewhere in the repository.
+            asset = name.startswith(assets) and name.removeprefix(assets) in committed
+            if not asset and f"cli/{name}" not in committed:
+                unknown.append(name)
+    if unknown:
+        raise ValueError(
+            f"Files in the CLI package but not in the last commit: {', '.join(sorted(unknown))}. "
+            "Commit or remove them."
+        )
+
+
 def build_cli() -> None:
     cli = Path("cli")
     env = os.environ.copy()
@@ -271,6 +299,7 @@ def build_cli() -> None:
             check=True,
         )
         validate_cli_distributions(staged)
+        validate_cli_sources(next(staged.glob("*.tar.gz")), cli)
 
 
 def main() -> int:

@@ -20,6 +20,8 @@ Current responsibilities:
 - pass `DESKTOP_DJANGO_APP_VERSION` (Toga's `App.version`, falling back to the installed `desktop-django-starter-positron` distribution's version, because Toga derives its metadata lookup from the app ID and usually finds none) so packaged settings keep the database, media and cache in `<app-data>/state/<version>/`
 - ask before quitting while background tasks are running or queued: the async `on_exit` handler reads `background_task_counts()` in a worker thread and, if tasks are active, shows a Toga `QuestionDialog`; answering No returns `False`, which cancels the exit. Idle, a failed count, or smoke mode exit normally, and further quit requests are ignored from the start of the activity check through confirmation and cleanup
 - refresh collected static files on startup without clearing the cache-backed staticfiles tree on every launch
+- package only project files: `just positron-create` and `just positron-build` first run `just stage-sources`, which copies what git tracks plus new files it does not ignore to `.stage/source/`, and Briefcase takes both source folders from there. A `.env`, local database, upload or other ignored file stays out and is listed. Run `just stage-sources` before calling `briefcase` by hand; without it Briefcase stops or packages the previous copy
+- replace the packaged code on every `just positron-build` (`briefcase build --update`), so nothing from an earlier build remains
 - reuse the shared brand source under `assets/brand/` and generate shell-local icon outputs into `shells/positron/resources/`
 - keep Positron-specific runtime behavior under `shells/positron/src/desktop_django_starter_positron/`
 

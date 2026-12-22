@@ -13,6 +13,10 @@ def test_tauri_bundle_uses_shared_stage_and_icons() -> None:
     assert config["plugins"]["updater"]["pubkey"] == "placeholder"
     assert config["plugins"]["updater"]["endpoints"] == ["https://example.invalid/latest.json"]
     assert config["bundle"]["resources"] == {"../../../.stage/backend": "backend"}
+    # Tauri embeds a frontend folder whole, so name the files.
+    shell_config = ROOT / "shells" / "tauri" / "src-tauri"
+    assert config["build"]["frontendDist"] == ["../src/index.html", "../src/splash.html"]
+    assert all((shell_config / name).is_file() for name in config["build"]["frontendDist"])
     assert config["bundle"]["windows"]["webviewInstallMode"]["type"] == "downloadBootstrapper"
     assert "icons/icon.icns" in config["bundle"]["icon"]
     assert "icons/icon.ico" in config["bundle"]["icon"]

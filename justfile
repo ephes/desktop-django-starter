@@ -83,14 +83,20 @@ positron-start:
 positron-smoke:
     env -u VIRTUAL_ENV DESKTOP_DJANGO_SMOKE_TEST=1 uv run --project shells/positron python -m desktop_django_starter_positron
 
+# Filtered copy of the project files for packagers that copy whole folders.
+stage-sources:
+    node scripts/stage-sources.cjs
+
 positron-create:
     just positron-icons
+    just stage-sources
     cd shells/positron && env -u VIRTUAL_ENV uvx briefcase create macOS app --no-input -a desktop_django_starter_positron
 
 positron-build:
     just positron-icons
     @if [ ! -d shells/positron/build/desktop_django_starter_positron/macos/app ]; then just positron-create; fi
-    cd shells/positron && env -u VIRTUAL_ENV uvx briefcase build macOS app --update-resources --no-input -a desktop_django_starter_positron
+    just stage-sources
+    cd shells/positron && env -u VIRTUAL_ENV uvx briefcase build macOS app --update --update-resources --no-input -a desktop_django_starter_positron
 
 positron-package-dmg:
     just positron-build
@@ -219,8 +225,8 @@ docs:
 docs-serve:
     uv run sphinx-autobuild --open-browser docs docs/_build/html
 
-build:
-    uv build
+build: stage-sources
+    uv build .stage/source --out-dir dist
 
 # Count lines of code in the repository with an overall summary and folder breakdown
 loc:

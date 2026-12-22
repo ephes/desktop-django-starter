@@ -306,9 +306,10 @@ def write_cli_distributions(directory, version):
         member.size = len(payload)
         sdist.addfile(member, BytesIO(payload))
         payload = b"version = '" + version.encode() + b"'\n"
-        member = tarfile.TarInfo(f"{stem}/src/dds/__init__.py")
-        member.size = len(payload)
-        sdist.addfile(member, BytesIO(payload))
+        for name in ("_assets/asset.txt", "__init__.py"):
+            member = tarfile.TarInfo(f"{stem}/src/dds/{name}")
+            member.size = len(payload)
+            sdist.addfile(member, BytesIO(payload))
 
 
 def change_wheel_record(wheel, failure):
@@ -441,11 +442,31 @@ elif failure != "missing-sdist":
     sdist.write_bytes(complete_sdist)
     wheel.write_bytes(complete_wheel)
     monkeypatch.delenv("CLI_BUILD_FAILURE")
+
+    def git(*args):
+        identity = ("-c", "user.name=Test", "-c", "user.email=test@example.invalid")
+        subprocess.run(["git", *identity, *args], cwd=checkout, check=True)
+
+    # Staging the package sources in git is not enough to publish them.
+    git("init", "-q")
+    git("commit", "-q", "--no-verify", "--allow-empty", "-m", "Synthetic start")
+    (cli / "src" / "dds").mkdir(parents=True)
+    (cli / "src" / "dds" / "__init__.py").touch()
+    (checkout / "asset.txt").touch()
+    git("add", "cli/src", "asset.txt")
+    result = run_just(checkout, "cli-build")
+
+    assert result.returncode != 0
+    names = "src/dds/__init__.py, src/dds/_assets/asset.txt"
+    assert f"Files in the CLI package but not in the last commit: {names}." in result.stderr
+    assert {path.name: path.read_bytes() for path in published.iterdir()} == old
+
+    git("commit", "-q", "--no-verify", "-m", "Synthetic sources")
     result = run_just(checkout, "cli-build")
 
     assert result.returncode == 0, result.stderr
     assert {path.name: path.read_bytes() for path in published.iterdir()} == {
         path.name: path.read_bytes() for path in (cli / "fixtures").iterdir()
     }
-    assert set(cli.iterdir()) == {published, cli / "fixtures"}
+    assert set(cli.iterdir()) == {published, cli / "fixtures", cli / "src"}
     assert not list(checkout.glob(".dist-*"))

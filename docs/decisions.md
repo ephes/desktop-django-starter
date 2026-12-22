@@ -105,9 +105,14 @@ mode and leaving the original link intact on copy or chmod failure.
 Take project files only from git's view of the checkout, for the staged tree and
 the wheel alike, because build backends do not all honor ignore rules. Include
 new files that git does not ignore so a build works before the first commit, but
-take `.env*`, SQLite and `media/` files from the last commit only, since local
+take `.env*`, `local_settings.py`, `secret_key`, SQLite and `media/` files from the last commit only, since local
 use adds and changes them. Stop without git: a list
 of private file names alone cannot recognize every private file.
+
+Give packagers that copy whole folders (Briefcase, `uv build`) that filtered
+copy instead of the checkout. Name the files Tauri embeds. The CLI package is
+published, so its build fails on any file that the last
+commit does not contain.
 
 ## D-020: Admit complete direct state generations
 

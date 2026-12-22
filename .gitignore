@@ -8,6 +8,7 @@ dist/
 docs/_build/
 __pycache__/
 db.sqlite3
+/var/
 .stage/
 shells/electron/node_modules/
 shells/electron/dist/

@@ -158,7 +158,8 @@ releases.
 
 `just cli-build` builds in a temporary directory. Before replacing `cli/dist/`,
 it checks both archives and verifies the wheel's file inventory, hashes and
-byte lengths against its `RECORD`. If the build or validation fails, the
+byte lengths against its `RECORD`. It also refuses files
+that the last commit does not contain (it does not compare their contents), so a local `.env` cannot be published. If the build or validation fails, the
 previous distributions remain available in `cli/dist/` for local installs.
 
 Wheel and sdist builds reject an incomplete staged bundle before producing an

@@ -98,7 +98,9 @@ desktop-django-starter/
 │   └── specification.md
 ├── scripts/
 │   ├── bundled-python.cjs
-│   └── stage-backend.cjs
+│   ├── project-files.cjs
+│   ├── stage-backend.cjs
+│   └── stage-sources.cjs
 ├── shells/
 │   ├── electron/
 │   │   ├── assets/icons/
@@ -211,7 +213,8 @@ Current expected direction:
 Current staged backend contract:
 
 - the shared staged backend is materialized under `.stage/backend/` at the repo root during local packaged-like builds
-- project files and the wheel come from a private copy of what git tracks plus new files it does not ignore. `.env*`, SQLite and `media/` files come from the last commit, not from the working tree, without decrypting them (Git LFS is resolved). Ignored files, uncommitted files of those kinds, links with such a name (`media -> ../uploads`), and links that lead to any of them are left out and reported. Without git or outside a repository, staging fails
+- project files and the wheel come from a private copy of what git tracks plus new files it does not ignore. `.env*`, `local_settings.py`, `secret_key`, SQLite and `media/` files come from the last commit, not from the working tree, without decrypting them (Git LFS is resolved). Ignored files, uncommitted files of those kinds, links with such a name (`media -> ../uploads`), and links that lead to any of them are left out and reported. Without git or outside a repository, staging fails. The rule lives in `scripts/project-files.cjs`
+- packagers that copy whole folders never read the checkout: `scripts/stage-sources.cjs` writes the same filtered copy to `.stage/source/` for Briefcase (Positron) and `just build`, and Tauri's `frontendDist` names its two pages
 - builds use an owned private `.stage/.backend-build-*` tree and build-only app data; copying, downloads, installs, collectstatic, bytecode compilation and validation finish before publication
 - staging compiles every bundled Python file with unchecked-hash bytecode. Packaged shells never write bytecode into the signed bundle, so without it each Python process would recompile its imports on every start; hashes instead of file times keep the bytecode valid when packaging or installing changes those times. Files that are not valid Python only cause a warning
 - recovery and publication share a short publisher claim. Publication renames the previous backend to `.stage/.backend-previous`; a subsequent invocation restores it before building if the live tree is missing. `.stage/runtime-data/` and unrelated staging entries are preserved

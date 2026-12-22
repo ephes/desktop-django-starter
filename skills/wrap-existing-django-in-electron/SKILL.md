@@ -30,7 +30,7 @@ See the Required Output Shape section below for the complete target layout.
 
 1. Copy the starter's `shells/electron/` contents into the target's `electron/` directory.
 2. Copy the starter's `scripts/` helpers (stage-backend.cjs, bundled-python.cjs,
-   materialize-symlinks.cjs, prune-bundled-python-runtime.cjs) into `electron/scripts/`.
+   materialize-symlinks.cjs, project-files.cjs, prune-bundled-python-runtime.cjs) into `electron/scripts/`.
 3. For cross-platform packaging CI, use the starter's `.github/workflows/desktop-packages.yml`
    as a starting point and adapt it to the target project's triggers, artifact names,
    signing inputs, and path layout.
@@ -356,6 +356,7 @@ target-project/
 │       ├── stage-backend.cjs                # backend staging for packaged mode
 │       ├── electron-builder-config.cjs      # builder config details
 │       ├── materialize-symlinks.cjs         # portability: symlinks → copies
+│       ├── project-files.cjs                # copies only files git knows; needed by stage-backend.cjs
 │       ├── prune-bundled-python-runtime.cjs # strip tkinter/idle/pip/ensurepip from bundle
 │       ├── auth-token.cjs, window-guards.cjs, process-exit-policy.cjs, updates.cjs
 │       ├── orphan-processes.cjs, managed-process.cjs, quit-guard.cjs  # required by main.js

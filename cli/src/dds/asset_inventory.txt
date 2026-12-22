@@ -30,6 +30,7 @@ shells/electron/assets/icons/app-icon.icns
 scripts/stage-backend.cjs
 scripts/bundled-python.cjs
 scripts/materialize-symlinks.cjs
+scripts/project-files.cjs
 scripts/prune-bundled-python-runtime.cjs
 scripts/desktop_process_guard.py
 skills/wrap-existing-django-in-electron/SKILL.md

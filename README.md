@@ -278,6 +278,7 @@ The generated Electron icon outputs under `shells/electron/assets/icons/` are ke
 - `just typecheck`: run mypy on Python source and `node --check` on all JavaScript files
 - `just check`: run the default full validation suite: lint, typecheck, Python tests, Electron Node-side tests, `dds` CLI tests, and docs build
 - `just cli-test`: run the packaged wrapper CLI test suite
+- `just stage-sources`: write the filtered copy of the project files to `.stage/source/` that Positron and `just build` package
 - `just build`: build the Python package metadata scaffold
 - `just cli-build`: build the PyPI wrapper package used by `uvx desktop-django-starter ...`
   The recipe checks the wheel and reads the source archive through the gzip
@@ -404,7 +405,9 @@ Electron and Tauri packaged mode read `runtime-manifest.json` to locate the bund
 
 The shell-neutral staging build now lives in `scripts/stage-backend.cjs`, which writes the staged backend once at the repo root so later shells can consume the same contract.
 
-Staging needs `git` and a repository. It stages and builds the wheel from a private copy that holds the files git tracks plus new files it does not ignore, so an ignored `.env`, local database, upload or `local_settings.py` never reaches a package. Files named `.env*`, SQLite databases and `media/` ship only in their committed version, whatever local use changed. Staging lists what it left out; commit a file to ship it. Without git it stops.
+Staging needs `git` and a repository. It stages and builds the wheel from a private copy that holds the files git tracks plus new files it does not ignore, so an ignored `.env`, local database, upload or `local_settings.py` never reaches a package. Files named `.env*`, `local_settings.py` or `secret_key`, SQLite databases and `media/` ship only in their committed version, whatever local use changed. Staging lists what it left out; commit a file to ship it. Without git it stops.
+
+Positron and `just build` use the same rule: `just stage-sources` writes that filtered copy to `.stage/source/`, and Briefcase and `uv build` read it instead of the checkout. The recipes run it themselves; run it first when you call `briefcase` by hand. `just cli-build` refuses to package files that the last commit does not contain.
 
 Electron and Tauri now supervise two backend commands from that staged bundle:
 

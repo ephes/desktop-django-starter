@@ -6,6 +6,7 @@ The current Tauri port lives under [`shells/tauri/`](../../shells/tauri/).
 
 Current responsibilities:
 
+- embed only `index.html` and `splash.html` from `shells/tauri/src/`; a new page or asset must be added to `frontendDist` in `tauri.conf.json`
 - show a shell-local Flying Stable splash window immediately while backend startup runs
 - start Django on a random localhost port and wait for `/health/`
 - generate a fresh per-session shell-to-Django auth token, pass it to Django as `DESKTOP_DJANGO_AUTH_TOKEN`, and include `X-Desktop-Django-Token` in the readiness poll

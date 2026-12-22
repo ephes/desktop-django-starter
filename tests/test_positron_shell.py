@@ -1,11 +1,13 @@
 import asyncio
 import importlib.util
 import os
+import shutil
 import socket
 import sqlite3
 import stat
 import subprocess
 import sys
+import tomllib
 from contextlib import closing
 from http.client import HTTPResponse
 from pathlib import Path
@@ -99,10 +101,73 @@ def test_positron_runtime_reuses_shared_django_and_brand_assets() -> None:
     assert "POSITRON_DJANGO_SETTINGS_MODULE" in runtime
     assert "desktop_django_starter.settings.packaged" in runtime
     assert "shared_brand_icon" in runtime
-    assert "../../src" in pyproject
     assert "resources/app-icon" in pyproject
     assert "flying-stable-app-icon.svg" in icon_script
     assert "rsvg-convert" in icon_script
+
+
+def test_positron_packages_only_files_git_knows(tmp_path) -> None:
+    shell = tmp_path / "shells" / "positron"
+    files = {
+        ".gitignore": (ROOT / ".gitignore").read_text(),
+        "src/example_app/apps.py": "",
+        "shells/positron/src/desktop_django_starter_positron/app.py": "",
+        ".env": "secret",
+        "src/.env": "secret",
+        "src/db.sqlite3": "secret",
+        "src/example_app/local_settings.py": "secret",
+        "src/example_app/media/upload.txt": "secret",
+        # Written by packaged settings without an app-data directory.
+        "var/secret_key": "secret",
+        "var/cache/entry": "secret",
+        "src/var/secret_key": "secret",
+        "shells/positron/src/desktop_django_starter_positron/.env": "secret",
+        # A copy from an earlier build must not survive.
+        ".stage/source/src/stale.txt": "secret",
+    }
+    for name in ("stage-sources.cjs", "project-files.cjs"):
+        files[f"scripts/{name}"] = (ROOT / "scripts" / name).read_text()
+    for name, text in files.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text)
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+
+    def stage():
+        script = str(tmp_path / "scripts" / "stage-sources.cjs")
+        return subprocess.run(["node", script], capture_output=True, text=True, timeout=30)
+
+    result = stage()
+    assert result.returncode == 0, result.stderr
+    assert "- src/.env\n" in result.stderr
+    assert not (tmp_path / ".stage" / "source" / "var").exists()
+    pyproject = tomllib.loads((ROOT / "shells" / "positron" / "pyproject.toml").read_text())
+    app = pyproject["tool"]["briefcase"]["app"]["desktop_django_starter_positron"]
+    packaged = set()
+    for source in (shell / name for name in app["sources"]):
+        packaged |= {
+            path.relative_to(source.parent).as_posix()
+            for path in source.rglob("*")
+            if path.is_file()
+        }
+    assert packaged == {"src/example_app/apps.py", "desktop_django_starter_positron/app.py"}
+
+    # Without git, stop and leave nothing for Briefcase to package.
+    shutil.rmtree(tmp_path / ".git")
+    result = stage()
+    assert result.returncode == 1
+    assert "Staging needs git" in result.stderr
+    assert not (tmp_path / ".stage" / "source").exists()
+
+
+def test_local_package_recipes_use_the_filtered_sources() -> None:
+    justfile = (ROOT / "justfile").read_text()
+    recipes = {block.split(":")[0].split()[0]: block for block in justfile.split("\n\n") if block}
+    for recipe in ("positron-create", "positron-build"):
+        block = recipes[recipe]
+        assert block.index("just stage-sources") < block.index("uvx briefcase")
+    # Without --update Briefcase keeps the code of the previous build.
+    assert "briefcase build macOS app --update " in recipes["positron-build"]
+    assert "build: stage-sources\n    uv build .stage/source " in justfile
 
 
 def test_positron_runtime_environment_drops_omitted_launch_values(tmp_path, monkeypatch) -> None:
@@ -223,6 +288,7 @@ def test_positron_instance_lock_blocks_a_second_process(tmp_path) -> None:
     lock_dir = tmp_path / "data"
     lock_code = """
 import sys
+import tomllib
 from contextlib import closing
 from http.client import HTTPResponse
 from pathlib import Path
@@ -520,6 +586,7 @@ def test_positron_quit_bounds_locked_task_writer_and_still_prompts_when_busy(
 def test_positron_packaged_seed_survives_interrupted_first_launch(tmp_path, interruption) -> None:
     script = """
 import sys
+import tomllib
 from contextlib import closing
 from http.client import HTTPResponse
 from pathlib import Path

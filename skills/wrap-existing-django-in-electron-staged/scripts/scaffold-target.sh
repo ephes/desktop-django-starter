@@ -46,6 +46,7 @@ cp "$starter_root/shells/electron/scripts/runtime-manifest-unicode.json" "$targe
 # repo-relative proxy wrappers.
 cp "$starter_root/scripts/bundled-python.cjs" "$target_electron/scripts/bundled-python.cjs"
 cp "$starter_root/scripts/materialize-symlinks.cjs" "$target_electron/scripts/materialize-symlinks.cjs"
+cp "$starter_root/scripts/project-files.cjs" "$target_electron/scripts/project-files.cjs"
 cp "$starter_root/scripts/stage-backend.cjs" "$target_electron/scripts/stage-backend.cjs"
 cp "$starter_root/scripts/prune-bundled-python-runtime.cjs" "$target_electron/scripts/prune-bundled-python-runtime.cjs"
 cp "$starter_root/scripts/desktop_process_guard.py" "$target_electron/scripts/desktop_process_guard.py"

@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "identifier": "io.github.joww12.desktop-django-starter.tauri",
   "build": {
-    "frontendDist": "../src"
+    "frontendDist": ["../src/index.html", "../src/splash.html"]
   },
   "app": {
     "withGlobalTauri": true,

@@ -10,6 +10,8 @@ Current runtime notes:
 - Local shell runs intentionally use `desktop_django_starter.settings.packaged` so the desktop-style SQLite and staticfiles path stays exercised.
 - Startup refreshes collected static files without clearing the cache-backed bundle directory on every launch.
 
+- Briefcase packages the filtered copy in `../../.stage/source/`, not the checkout, so ignored files such as `.env` stay out. The recipes below refresh it; run `just stage-sources` before calling `briefcase` by hand.
+
 Local commands:
 
 - `just positron-install`
