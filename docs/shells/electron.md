@@ -55,6 +55,8 @@ The shell tracks a supported Electron major (currently Electron 45). Since Elect
 
 `shells/electron/package.json` overrides `global-agent` to 4.x. electron-builder 26 still pulls `@electron/get` 3, whose optional proxy helper `global-agent` 3 depends on `roarr` and a `sprintf-js` version with a denial-of-service advisory; `global-agent` 4 keeps the same `bootstrap()` API without that chain. Drop the override once a stable electron-builder release depends on `@electron/get` 5 or newer.
 
+A second override moves `semver` 7 to 7.8.6 or newer, because electron-builder and `electron-updater` pin 7.7. Drop it once their stable releases accept 7.8.
+
 Current update scope:
 
 - default feed: GitHub Releases for this repo, configurable through the Electron builder config environment variables documented in the release guide

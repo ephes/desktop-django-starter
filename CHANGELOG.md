@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Update dependencies.
+
 - Run the tests faster and make them depend less on the speed of the machine.
   They no longer wait for real shutdown and activity deadlines, reuse prepared
   databases and projects, and check limits by order and value instead of by
