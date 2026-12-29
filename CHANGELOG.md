@@ -18,6 +18,9 @@
   test now prints the reason and exits with status 1. Outside the smoke test,
   the app also exits with status 1 after a startup or backend failure.
 
+- Keep `dds wrap --run` going when Claude reads a large image. Such an event
+  exceeds the 1 MiB record limit and ended the run halfway. It is now skipped.
+
 - List the starter-only startup steps and the update feed defaults in the wrap
   skill, so wrapped apps do not fail at startup on missing commands.
 

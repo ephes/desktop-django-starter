@@ -146,8 +146,10 @@ def test_claude_requires_successful_terminal_result(fake_claude, capsys, termina
 
 
 @pytest.mark.parametrize("newline", [False, True])
-def test_oversized_record_is_bounded_and_reaped(fake_claude, monkeypatch, capsys, newline):
-    # The fake also models an endless producer: no unbounded read is permitted.
+def test_oversized_final_record_is_skipped_in_bounded_reads(
+    fake_claude, monkeypatch, capsys, newline
+):
+    # No unbounded read is permitted, and a run without a readable result fails.
     monkeypatch.setattr(wrap, "_CLAUDE_MAX_EVENT_BYTES", 128)
     process, cleaned = fake_claude(b"x" * 10000 + (b"\n" if newline else b""))
     sizes = []
@@ -169,10 +171,25 @@ def test_oversized_record_is_bounded_and_reaped(fake_claude, monkeypatch, capsys
     with pytest.raises(SystemExit) as error:
         wrap._run_claude("unused", "unused", None)
     assert error.value.code == 1
-    assert sizes == [129]
+    assert len(sizes) > 10000 // 129
     assert cleaned == [process]
     assert process.stdout.closed
-    assert "event exceeds 128 bytes" in capsys.readouterr().err
+    captured = capsys.readouterr()
+    assert captured.out.count("Skipped a Claude event larger than 128 bytes.") == 1
+    assert "terminal result missing" in captured.err
+
+
+@pytest.mark.parametrize("size", [128, 129, 130, 5000])
+def test_run_continues_after_an_oversized_event(fake_claude, monkeypatch, capsys, size):
+    # Claude writes a screenshot it reads into one event of more than 1 MiB.
+    monkeypatch.setattr(wrap, "_CLAUDE_MAX_EVENT_BYTES", 128)
+    records = b"x" * (size - 1) + b"\nstill here\n" + b'{"type":"result","is_error":false}\n'
+    fake_claude(records)
+    wrap._run_claude("unused", "unused", None)
+    output = capsys.readouterr().out
+    assert ("Skipped a Claude event" in output) == (size > 128)
+    assert "still here" in output
+    assert "claude finished" in output
 
 
 def test_split_utf8_and_final_unterminated_record(fake_claude, capsys):
@@ -238,8 +255,7 @@ def test_invalid_terminal_sequence_fails(fake_claude, events):
     assert error.value.code == 1
 
 
-@pytest.mark.parametrize("newline", [False, True])
-def test_oversized_child_is_terminated_and_reaped(monkeypatch, newline):
+def test_child_is_terminated_and_reaped_after_a_stream_error(monkeypatch):
     import subprocess
     import sys
     import time
@@ -252,20 +268,18 @@ def test_oversized_child_is_terminated_and_reaped(monkeypatch, newline):
         processes.append(process)
         return process
 
-    script = (
-        "import sys, time; sys.stdout.buffer.write(b'x' * 1024 "
-        + ("+ b'\\n'" if newline else "")
-        + "); sys.stdout.buffer.flush(); time.sleep(30)"
-    )
-    monkeypatch.setattr(wrap, "_CLAUDE_MAX_EVENT_BYTES", 128)
+    def fail(line):
+        raise RuntimeError("synthetic display failure")
+
+    script = "import time; print('x', flush=True); time.sleep(30)"
+    monkeypatch.setattr(wrap, "_format_claude_stream_event", fail)
     monkeypatch.setattr(wrap, "_CLAUDE_TERMINATION_GRACE", 0.1)
     monkeypatch.setattr(wrap, "_claude_command", lambda *args: [sys.executable, "-c", script])
     monkeypatch.setattr(wrap.subprocess, "Popen", launch)
     started = time.monotonic()
     try:
-        with pytest.raises(SystemExit) as error:
+        with pytest.raises(RuntimeError, match="synthetic display failure"):
             wrap._run_claude("unused", "unused", None)
-        assert error.value.code == 1
         assert time.monotonic() - started < 8
         assert processes[0].poll() is not None
         assert processes[0].stdout.closed

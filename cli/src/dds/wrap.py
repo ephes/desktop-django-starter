@@ -240,15 +240,20 @@ def _codex_command(resolved_prompt: str, assets_str: str, model: str | None) -> 
 
 
 def _claude_records(stream: BinaryIO) -> Iterator[str]:
-    """Frame bounded binary records before decoding, including the final EOF record."""
-    while record := stream.readline(_CLAUDE_MAX_EVENT_BYTES + 1):
-        if len(record) > _CLAUDE_MAX_EVENT_BYTES:
-            print(
-                f"error: Claude stream event exceeds {_CLAUDE_MAX_EVENT_BYTES} bytes.",
-                file=sys.stderr,
-            )
-            sys.exit(1)
-        yield record.decode("utf-8", errors="replace")
+    """Frame bounded binary records before decoding, including the final EOF record.
+
+    Claude writes an image it reads into one event, twice, so a screenshot can
+    exceed the limit. Skip such an event in bounded reads. An oversized final
+    result is skipped too and fails the run as a missing result.
+    """
+    limit = _CLAUDE_MAX_EVENT_BYTES + 1
+    while record := stream.readline(limit):
+        if len(record) < limit:
+            yield record.decode("utf-8", errors="replace")
+            continue
+        while record and not record.endswith(b"\n"):
+            record = stream.readline(limit)
+        print(f"Skipped a Claude event larger than {_CLAUDE_MAX_EVENT_BYTES} bytes.", flush=True)
 
 
 def _bounded_text(text: str, limit: int) -> str:

@@ -159,9 +159,10 @@ Claude completion requires exactly one terminal `result` with `is_error: false`
 (and `subtype: success` if present), plus exit code zero. Missing, malformed,
 duplicate or error results fail even when the process exits zero; nonzero child
 exit codes are preserved. Stream records are limited to 1 MiB each, including
-the newline, before UTF-8 decoding or JSON parsing. Oversized records fail and
-trigger owned-process cleanup. Progress output is truncated to 4096 UTF-8 bytes
-per event; records are processed without retaining a transcript.
+the newline, before UTF-8 decoding or JSON parsing. Larger records, such as a
+screenshot that Claude reads, are skipped with a note; an oversized final result
+counts as missing. Progress output is truncated to 4096 UTF-8 bytes per event;
+records are processed without retaining a transcript.
 
 For local-model experiments with Ollama, benchmark the real wrap prompt against a
 clean target repo before you run the agent:
