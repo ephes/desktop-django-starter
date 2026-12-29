@@ -292,7 +292,9 @@ def test_node_version_prerequisite(
     tool_installation, monkeypatch, capsys, mode, script, diagnostic, supported
 ):
     package, tools, _ = tool_installation
-    monkeypatch.setattr(prerequisites, "_NODE_VERSION_TIMEOUT", 1)
+    if diagnostic == "timed out":
+        # Only the hanging probe has to reach the limit. A slow start must not.
+        monkeypatch.setattr(prerequisites, "_NODE_VERSION_TIMEOUT", 0.2)
     node = tools["node"]
     node.write_text(f"#!/bin/sh\n{script}\n", encoding="utf-8")
     codex = node.with_name("codex")

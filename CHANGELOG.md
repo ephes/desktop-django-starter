@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Run the tests faster and make them depend less on the speed of the machine.
+  They no longer wait for real shutdown and activity deadlines, reuse prepared
+  databases and projects, and check limits by order and value instead of by
+  elapsed time. They cover the same cases.
+
 - Update Django to 6.1.4, Electron to 45.8.2 and the Python `semver` package to
   3.2.2 for security fixes, along with `sqlparse`, `soupsieve`, `cross-spawn`
   and the Rust crates `cookie`, `serde_json`, `url` and `zbus`.

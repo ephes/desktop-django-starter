@@ -1,6 +1,7 @@
 """Release All confirms one displayed whole-inventory snapshot."""
 
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -230,15 +231,33 @@ else:
 """
 
 
-@pytest.mark.parametrize("mode", ["local", "packaged"])
+def script_environment():
+    return {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")}
+
+
+@pytest.fixture(scope="module", params=["local", "packaged"])
+def prepared(request, tmp_path_factory):
+    """Migrate once per mode. Each test works on its own copy."""
+    directory = tmp_path_factory.mktemp("clear")
+    subprocess.run(
+        [sys.executable, "-c", SCRIPT, str(directory), request.param, "setup"],
+        env=script_environment(),
+        check=True,
+        capture_output=True,
+        timeout=30,
+    )
+    return request.param, directory
+
+
 @pytest.mark.parametrize("scenario", ["add", "edit", "fence", "race", "reader"])
-def test_clear_across_sqlite_connections(tmp_path, mode, scenario):
-    env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")}
+def test_clear_across_sqlite_connections(tmp_path, prepared, scenario):
+    mode, directory = prepared
+    shutil.copytree(directory, tmp_path, dirs_exist_ok=True)
+    env = script_environment()
 
     def command(role):
         return [sys.executable, "-c", SCRIPT, str(tmp_path), mode, role]
 
-    subprocess.run(command("setup"), env=env, check=True, capture_output=True, timeout=30)
     if scenario != "race":
         result = subprocess.run(
             command(scenario), env=env, check=True, capture_output=True, timeout=20

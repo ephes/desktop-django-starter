@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -68,10 +69,36 @@ else:
 """
 
 
+def script_environment():
+    return {**os.environ, "PYTHONPATH": str(ROOT / "src")}
+
+
+@pytest.fixture(scope="module")
+def prepare(tmp_path_factory):
+    """Migrate once per kind of database. Each test works on its own copy."""
+    prepared = {}
+
+    def copy_to(target, mode, existing):
+        if (mode, existing) not in prepared:
+            directory = tmp_path_factory.mktemp("seed")
+            subprocess.run(
+                [sys.executable, "-c", SCRIPT, str(directory), mode, "setup", existing],
+                env=script_environment(),
+                check=True,
+                capture_output=True,
+                timeout=30,
+            )
+            prepared[mode, existing] = directory
+        shutil.copytree(prepared[mode, existing], target, dirs_exist_ok=True)
+
+    return copy_to
+
+
 @pytest.mark.parametrize("mode", ["local", "packaged"])
 @pytest.mark.parametrize("existing", [False, True])
-def test_concurrent_seed_processes(tmp_path, mode, existing):
-    env = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
+def test_concurrent_seed_processes(tmp_path, prepare, mode, existing):
+    env = script_environment()
+    prepare(tmp_path, mode, "yes" if existing else "no")
 
     def command(role):
         return [
@@ -84,7 +111,6 @@ def test_concurrent_seed_processes(tmp_path, mode, existing):
             "yes" if existing else "no",
         ]
 
-    subprocess.run(command("setup"), env=env, check=True, capture_output=True, timeout=30)
     children = [
         subprocess.Popen(command(role), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         for role in ("one", "two")
@@ -133,8 +159,9 @@ def test_failed_seed_rolls_back_marker_and_all_ponies(monkeypatch):
 
 
 @pytest.mark.parametrize("mode", ["local", "packaged"])
-def test_existing_content_decision_survives_clear_and_reopen(tmp_path, mode):
-    env = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
+def test_existing_content_decision_survives_clear_and_reopen(tmp_path, prepare, mode):
+    env = script_environment()
+    prepare(tmp_path, mode, "yes")
 
     def run(role):
         return subprocess.run(
@@ -146,7 +173,6 @@ def test_existing_content_decision_survives_clear_and_reopen(tmp_path, mode):
             timeout=30,
         ).stdout
 
-    run("setup")
     assert int(run("seed")) == 0
     run("clear")
     # Each command owns a fresh process/SQLite connection, as on a later launch.

@@ -294,6 +294,12 @@ test('launch errors and nonzero smoke outcomes fail with bounded output', async 
   });
 });
 
+// One Cargo launcher for all stub builds: macOS checks each new executable on
+// its first run. A hard link keeps the directory of its cargo-stub.cjs.
+const launchers = fixture();
+test.after(() => fs.rmSync(launchers, { recursive: true, force: true }));
+fs.writeFileSync(path.join(launchers, 'cargo'), `#!${process.execPath}\nrequire('./cargo-stub.cjs');\n`, { mode: 0o755 });
+
 function stubBuild(root, current, program, { cargoBody, stageBody = 'process.exit(0);' } = {}) {
   const tauri = path.join(root, 'shells/tauri');
   const scripts = path.join(tauri, 'scripts');
@@ -305,9 +311,9 @@ function stubBuild(root, current, program, { cargoBody, stageBody = 'process.exi
   for (const file of ['build-tauri.mjs', 'packaged-smoke.mjs']) {
     fs.copyFileSync(path.join(__dirname, '../../tauri/scripts', file), path.join(scripts, file));
   }
-  const executable = (name, body) => fs.writeFileSync(name, '#!' + process.execPath + '\n' + body + '\n', { mode: 0o755 });
   const metadata = JSON.stringify({ target_directory: path.join(root, 'custom-target') });
-  executable(path.join(tools, 'cargo'), cargoBody ?? 'console.log(' + JSON.stringify(metadata) + ');');
+  fs.linkSync(path.join(launchers, 'cargo'), path.join(tools, 'cargo'));
+  fs.writeFileSync(path.join(tools, 'cargo-stub.cjs'), cargoBody ?? 'console.log(' + JSON.stringify(metadata) + ');');
   fs.writeFileSync(path.join(root, 'scripts/stage-backend.cjs'), stageBody);
   const bundler = `require('node:fs').writeFileSync(${JSON.stringify(current)}, ${JSON.stringify(program)}, { mode: 0o755 });`;
   fs.writeFileSync(path.join(tauri, 'node_modules/@tauri-apps/cli/tauri.js'), bundler);
@@ -342,14 +348,14 @@ for (const [name, cargoBody, diagnostic] of [
   });
 }
 
-test('build wrapper rejects invalid Cargo target-directory metadata before staging', { skip: process.platform === 'win32' }, t => {
-  const { spawnSync } = require('node:child_process');
+test('build wrapper rejects invalid Cargo target-directory metadata before staging', { skip: process.platform === 'win32' }, async t => {
+  const { execFile } = require('node:child_process');
   const fixtures = [
     ['missing field', '{}'], ['relative path', '{"target_directory":"relative/target"}'],
     ['empty path', '{"target_directory":""}'], ['numeric path', '{"target_directory":1}'],
     ['null metadata', 'null'], ['array metadata', '[]'], ['invalid JSON', '{'],
   ];
-  for (const [name, stdout] of fixtures) {
+  const reject = async ([name, stdout]) => {
     const root = fixture();
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));
     const staged = path.join(root, 'staged');
@@ -357,12 +363,19 @@ test('build wrapper rejects invalid Cargo target-directory metadata before stagi
       cargoBody: `console.log(${JSON.stringify(stdout)});`,
       stageBody: `require('node:fs').writeFileSync(${JSON.stringify(staged)}, 'staged');`,
     });
-    const result = spawnSync(process.execPath, [entry], { env, encoding: 'utf8', timeout: 5000 });
-    assert.ifError(result.error);
+    const [error, stderr] = await new Promise(resolve => {
+      execFile(process.execPath, [entry], { env, timeout: 30000 }, (failure, _output, errors) => resolve([failure, errors]));
+    });
     assert.equal(fs.existsSync(staged), false, name);
-    assert.equal(result.status, 1, name);
-    assert.match(result.stderr, /Cargo metadata.*target_directory.*absolute path/i, name);
+    assert.equal(error?.code, 1, name);
+    assert.match(stderr, /Cargo metadata.*target_directory.*absolute path/i, name);
+  };
+  // Independent projects: check them side by side, at most four at a time.
+  const results = [];
+  for (let first = 0; first < fixtures.length; first += 4) {
+    results.push(...await Promise.allSettled(fixtures.slice(first, first + 4).map(reject)));
   }
+  for (const result of results) if (result.status === 'rejected') throw result.reason;
 });
 
 test('an explicit Cargo target directory takes precedence over unusable metadata', { skip: process.platform === 'win32' }, t => {
@@ -494,9 +507,8 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
     });
     let stderr = '';
     wrapper.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk; });
-    const startupDeadline = performance.now() + 5000;
-    while (!fs.existsSync(marker) && wrapper.exitCode === null && wrapper.signalCode === null
-      && performance.now() < startupDeadline) {
+    // The wrapper's own limit ends this wait if the smoke never starts.
+    while (!fs.existsSync(marker) && wrapper.exitCode === null && wrapper.signalCode === null) {
       await sleep(10);
     }
     assert.ok(fs.existsSync(marker), stderr);

@@ -384,10 +384,12 @@ test("Windows inventory and termination use UTF-8 output for non-ASCII command l
   assert.ok(command.includes("Jürgen"));
 });
 
-test("Windows termination waits several inventory rounds by default", async () => {
+test("Windows termination waits several inventory rounds by default", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   const entry = { ...candidate(), program: "python.exe", generation: "2026-11-15T12:00:00.0000000Z" };
   let observations = 0;
-  assert.equal(await stopPid(entry, KEY, {
+  let stopped;
+  stopPid(entry, KEY, {
     platform: "win32",
     inventory: async () => {
       observations++;
@@ -395,6 +397,12 @@ test("Windows termination waits several inventory rounds by default", async () =
       return observations <= 4 ? [entry] : [];
     },
     run: async () => {}
-  }), true);
+  }).then(value => { stopped = value; }, error => { stopped = error; });
+  // Run the clock well past the default wait of five seconds.
+  for (let elapsed = 0; stopped === undefined && elapsed < 10000; elapsed += 50) {
+    t.mock.timers.tick(50);
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  assert.equal(stopped, true);
   assert.ok(observations >= 5);
 });

@@ -18,6 +18,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 POSITRON_SRC = ROOT / "shells" / "positron" / "src"
+# Ends a hung test. No assertion depends on how fast an event arrives.
+EVENT_GUARD_SECONDS = 20
 
 
 def test_positron_shell_files_exist() -> None:
@@ -471,15 +473,18 @@ def test_positron_quit_owns_activity_probe_and_dialog(
         confirm_exit = app_module.DesktopDjangoStarterPositron.confirm_exit
         first = asyncio.create_task(confirm_exit(app, None))
         try:
-            await asyncio.wait_for(probe_started.wait(), timeout=2)
-            assert await asyncio.wait_for(confirm_exit(app, None), timeout=2) is False
+            await asyncio.wait_for(probe_started.wait(), timeout=EVENT_GUARD_SECONDS)
+            assert (
+                await asyncio.wait_for(confirm_exit(app, None), timeout=EVENT_GUARD_SECONDS)
+                is False
+            )
             counts.assert_called_once()
             window.dialog.assert_not_awaited()
             app.cleanup.assert_not_called()
 
             release_probe.set()
             if outcome == "cancel":
-                await asyncio.wait_for(dialog_open.wait(), timeout=2)
+                await asyncio.wait_for(dialog_open.wait(), timeout=EVENT_GUARD_SECONDS)
                 first.cancel()
                 with pytest.raises(asyncio.CancelledError):
                     await first
@@ -526,6 +531,7 @@ def test_positron_quit_bounds_locked_task_writer_and_still_prompts_when_busy(
 
     settings.DATABASE_ROUTERS = [TaskRouter()]
     opened = []
+    timeouts = []
     connect = sqlite3.connect
 
     app = positron_app_module.DesktopDjangoStarterPositron()
@@ -541,6 +547,7 @@ def test_positron_quit_bounds_locked_task_writer_and_still_prompts_when_busy(
             def track_connection(*args, **kwargs):
                 raw = connect(*args, **kwargs)
                 if kwargs.get("database") == str(path):
+                    timeouts.append(kwargs["timeout"])
                     # Ensure SQLite has returned a handle before locking it out.
                     if not opened:
                         blocker.execute("BEGIN EXCLUSIVE")
@@ -549,7 +556,10 @@ def test_positron_quit_bounds_locked_task_writer_and_still_prompts_when_busy(
 
             monkeypatch.setattr(sqlite3.dbapi2, "connect", track_connection)
             try:
-                assert await asyncio.wait_for(app.confirm_exit(None), timeout=2)
+                # Far below the writer's 20 seconds, far above the probe's own limit.
+                assert await asyncio.wait_for(app.confirm_exit(None), timeout=10)
+                assert timeouts == [positron_app_module.QUIT_SQLITE_TIMEOUT_SECONDS]
+                assert timeouts[0] <= 0.25
                 app.cleanup.assert_called_once()
                 assert blocker.in_transaction
                 app.main_window.dialog.assert_not_awaited()
@@ -794,8 +804,10 @@ def test_positron_closes_listener_when_handler_setup_fails(
         app.startup()
         try:
             with pytest.raises(RuntimeError, match="synthetic handler setup failure"):
-                await asyncio.wait_for(app.server_ready, timeout=2)
-            assert await asyncio.wait_for(asyncio.to_thread(app.cleanup), timeout=2)
+                await asyncio.wait_for(app.server_ready, timeout=EVENT_GUARD_SECONDS)
+            assert await asyncio.wait_for(
+                asyncio.to_thread(app.cleanup), timeout=EVENT_GUARD_SECONDS
+            )
             assert app._instance_lock is None
             (server,) = servers
             assert server.close_count == 1
@@ -830,10 +842,10 @@ def test_positron_worker_start_failure_keeps_cleanup_available(
         app.loop = asyncio.get_running_loop()
         app.startup()
         try:
-            port = await asyncio.wait_for(app.server_ready, timeout=2)
+            port = await asyncio.wait_for(app.server_ready, timeout=EVENT_GUARD_SECONDS)
             monkeypatch.setattr(app_module, "Thread", Mock(return_value=worker_thread))
             try:
-                await asyncio.wait_for(app.on_running(), timeout=2)
+                await asyncio.wait_for(app.on_running(), timeout=EVENT_GUARD_SECONDS)
             except RuntimeError:
                 app.cleanup()
                 raise
@@ -874,7 +886,7 @@ def test_positron_keeps_profile_during_wsgi_response(
 
         def body():
             started.set()
-            assert finish.wait(timeout=8)
+            assert finish.wait(EVENT_GUARD_SECONDS)
             if outcome == "handler-error":
                 raise RuntimeError("synthetic response failure")
             with closing(sqlite3.connect(database)) as connection, connection:
@@ -886,23 +898,35 @@ def test_positron_keeps_profile_during_wsgi_response(
     monkeypatch.setattr(positron_app_module, "WSGIHandler", lambda: application)
     if outcome == "timed-out":
         monkeypatch.setattr(positron_app_module, "SHUTDOWN_TIMEOUT_SECONDS", 0.75, raising=False)
+    request_timeouts = []
+    wait_for_requests = positron_app_module.ThreadedWSGIServer.wait_for_requests
+
+    def recorded_wait(server, timeout):
+        request_timeouts.append(timeout)
+        return wait_for_requests(server, timeout)
+
+    monkeypatch.setattr(positron_app_module.ThreadedWSGIServer, "wait_for_requests", recorded_wait)
 
     async def exercise():
         app.loop = asyncio.get_running_loop()
         app.startup()
         cleanup = None
         try:
-            port = await asyncio.wait_for(app.server_ready, timeout=2)
-            with socket.create_connection((positron_app_module.HOST, port), timeout=2) as client:
+            port = await asyncio.wait_for(app.server_ready, timeout=EVENT_GUARD_SECONDS)
+            with socket.create_connection(
+                (positron_app_module.HOST, port), timeout=EVENT_GUARD_SECONDS
+            ) as client:
                 request = b"GET / HTTP/1.1\r\nHost: localhost\r\n"
                 if outcome != "drained":
                     request += b"Connection: close\r\n"
                 client.sendall(request + b"\r\n")
-                assert await asyncio.to_thread(started.wait, 2)
+                assert await asyncio.to_thread(started.wait, EVENT_GUARD_SECONDS)
                 cleanup = asyncio.create_task(asyncio.to_thread(app.cleanup))
                 if outcome == "timed-out":
-                    assert await asyncio.wait_for(cleanup, timeout=3)
-                await asyncio.to_thread(app.server_thread.join, 2)
+                    # The response is still open, so returning is the bound.
+                    assert await cleanup
+                    assert request_timeouts == [0.75]
+                await asyncio.to_thread(app.server_thread.join, EVENT_GUARD_SECONDS)
                 assert not app.server_thread.is_alive()
 
                 contender = runtime.acquire_instance_lock(app.paths.data)
@@ -924,7 +948,7 @@ def test_positron_keeps_profile_during_wsgi_response(
                     else:
                         assert response.status == 200
                         assert await asyncio.to_thread(response.read) == b"ok"
-                assert await asyncio.wait_for(cleanup, timeout=3)
+                assert await cleanup
                 if outcome == "timed-out":
                     assert await asyncio.to_thread(app.cleanup)
                 assert app._instance_lock is None
@@ -964,7 +988,7 @@ def test_positron_cleanup_bounds_a_stalled_listener(
     class StalledServer(app_module.ThreadedWSGIServer):
         def serve_until_stopped(self):
             serving.set()
-            assert finish.wait(timeout=5)
+            assert finish.wait(EVENT_GUARD_SECONDS)
 
     monkeypatch.setattr(app_module, "ThreadedWSGIServer", StalledServer)
     monkeypatch.setattr(app_module, "WSGIHandler", Mock())
@@ -974,14 +998,18 @@ def test_positron_cleanup_bounds_a_stalled_listener(
         app.loop = asyncio.get_running_loop()
         app.startup()
         try:
-            port = await asyncio.wait_for(app.server_ready, timeout=2)
-            assert await asyncio.to_thread(serving.wait, 2)
-            assert await asyncio.wait_for(asyncio.to_thread(app.cleanup), timeout=1)
+            port = await asyncio.wait_for(app.server_ready, timeout=EVENT_GUARD_SECONDS)
+            assert await asyncio.to_thread(serving.wait, EVENT_GUARD_SECONDS)
+            join = Mock(wraps=app.server_thread.join)
+            monkeypatch.setattr(app.server_thread, "join", join)
+            # The listener stalls until the test ends, so returning is the bound.
+            assert await asyncio.to_thread(app.cleanup)
+            join.assert_called_once_with(timeout=0.05)
             assert app.server_thread.is_alive()
             assert app._instance_lock is not None
         finally:
             finish.set()
-            await asyncio.to_thread(app.server_thread.join, 2)
+            await asyncio.to_thread(app.server_thread.join, EVENT_GUARD_SECONDS)
             app.cleanup()
 
         assert app._instance_lock is None
@@ -1018,7 +1046,7 @@ def test_positron_reports_unexpected_server_exit_on_ui_thread(
                 return
             if outcome == "before_ready":
                 return
-            if not finish.wait(timeout=5):
+            if not finish.wait(EVENT_GUARD_SECONDS):
                 raise AssertionError("test did not trigger the serve loop exit")
             if outcome == "raises":
                 raise RuntimeError("synthetic serve loop failure")
@@ -1045,9 +1073,9 @@ def test_positron_reports_unexpected_server_exit_on_ui_thread(
         try:
             if outcome == "before_ready":
                 # Let the server close before the UI can process its queued callback.
-                app.server_thread.join(timeout=2)
+                app.server_thread.join(timeout=EVENT_GUARD_SECONDS)
                 assert not app.server_thread.is_alive()
-            await asyncio.wait_for(app.on_running(), timeout=2)
+            await asyncio.wait_for(app.on_running(), timeout=EVENT_GUARD_SECONDS)
             if outcome == "before_ready":
                 app.start_task_worker.assert_not_called()
                 app_module.toga.ErrorDialog.assert_called_once_with(
@@ -1062,7 +1090,7 @@ def test_positron_reports_unexpected_server_exit_on_ui_thread(
                 await asyncio.sleep(0)
             elif outcome != "before_ready":
                 finish.set()
-                await asyncio.wait_for(dialog_shown.wait(), timeout=2)
+                await asyncio.wait_for(dialog_shown.wait(), timeout=EVENT_GUARD_SECONDS)
                 assert app.cleanup()
 
             assert app._instance_lock is None
@@ -1082,7 +1110,7 @@ def test_positron_reports_unexpected_server_exit_on_ui_thread(
                 app.exit.assert_called_once()
         finally:
             finish.set()
-            await asyncio.to_thread(app.server_thread.join, 2)
+            await asyncio.to_thread(app.server_thread.join, EVENT_GUARD_SECONDS)
             if app._instance_lock is not None:
                 app_module.release_instance_lock(app._instance_lock)
 

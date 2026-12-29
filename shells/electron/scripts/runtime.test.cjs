@@ -490,7 +490,9 @@ test("failed shutdown preserves the original first error while attempting both s
   assert.equal(djangoStopped, true);
 });
 
-test("actual shutdown never marks a signal-acknowledging child as retired", async () => {
+test("actual shutdown never marks a signal-acknowledging child as retired", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const settle = () => new Promise(resolve => setImmediate(resolve));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dds-signal-only-"));
   const { beginSession, readSession } = require("./orphan-processes.cjs");
   const { app, control } = runtime(dir);
@@ -501,8 +503,17 @@ test("actual shutdown never marks a signal-acknowledging child as retired", asyn
     kill: signal => { signals.push(signal); return true; }
   });
   control.children(child, null);
-  await app.listeners("will-quit")[0]({ preventDefault() {} });
+  const stopped = app.listeners("will-quit")[0]({ preventDefault() {} });
+  await settle();
+  t.mock.timers.tick(1999);
+  await settle();
+  assert.deepEqual(signals, ["SIGTERM"]);
+  t.mock.timers.tick(1);
+  await settle();
   assert.deepEqual(signals, ["SIGTERM", "SIGKILL"]);
+  assert.equal(app.exitStatus, undefined);
+  t.mock.timers.tick(500);
+  await stopped;
   assert.equal(readSession(dir).running, true);
   assert.equal(app.exitStatus, 1);
 });

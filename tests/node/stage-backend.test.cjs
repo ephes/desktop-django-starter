@@ -20,23 +20,42 @@ function write(root, files) {
   }
 }
 
-function fixture(fn) {
+function project(fn) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dds-stage-')));
   try {
-    fs.mkdirSync(path.join(root, 'scripts'));
-    for (const name of fs.readdirSync(scriptRoot).filter(n => n.endsWith('.cjs'))) {
-      fs.copyFileSync(path.join(scriptRoot, name), path.join(root, 'scripts', name));
-    }
-    fs.copyFileSync(path.join(scriptRoot, 'desktop_process_guard.py'), path.join(root, 'scripts/desktop_process_guard.py'));
-    fs.mkdirSync(path.join(root, 'src'));
-    fs.writeFileSync(path.join(root, 'src/new.txt'), 'new-source');
-    fs.writeFileSync(path.join(root, 'manage.py'), 'new-manage');
-    fs.mkdirSync(path.join(root, '.stage/backend'), { recursive: true });
-    fs.writeFileSync(path.join(root, '.stage/backend/last-success'), 'old-backend');
-    fs.mkdirSync(path.join(root, '.stage/runtime-data'));
-    fs.writeFileSync(path.join(root, '.stage/runtime-data/sentinel'), 'runtime-data');
-    fs.writeFileSync(path.join(root, '.stage/unrelated'), 'unrelated');
-    fs.writeFileSync(path.join(root, 'runner.cjs'), `
+    return fn(root);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+// One committed project as the template. Each test changes only its own copy.
+const template = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dds-stage-template-')));
+test.after(() => fs.rmSync(template, { recursive: true, force: true }));
+createProject(template);
+
+function fixture(fn) {
+  return project(root => {
+    fs.cpSync(template, root, { recursive: true });
+    fn(root);
+  });
+}
+
+function createProject(root) {
+  fs.mkdirSync(path.join(root, 'scripts'));
+  for (const name of fs.readdirSync(scriptRoot).filter(n => n.endsWith('.cjs'))) {
+    fs.copyFileSync(path.join(scriptRoot, name), path.join(root, 'scripts', name));
+  }
+  fs.copyFileSync(path.join(scriptRoot, 'desktop_process_guard.py'), path.join(root, 'scripts/desktop_process_guard.py'));
+  fs.mkdirSync(path.join(root, 'src'));
+  fs.writeFileSync(path.join(root, 'src/new.txt'), 'new-source');
+  fs.writeFileSync(path.join(root, 'manage.py'), 'new-manage');
+  fs.mkdirSync(path.join(root, '.stage/backend'), { recursive: true });
+  fs.writeFileSync(path.join(root, '.stage/backend/last-success'), 'old-backend');
+  fs.mkdirSync(path.join(root, '.stage/runtime-data'));
+  fs.writeFileSync(path.join(root, '.stage/runtime-data/sentinel'), 'runtime-data');
+  fs.writeFileSync(path.join(root, '.stage/unrelated'), 'unrelated');
+  fs.writeFileSync(path.join(root, 'runner.cjs'), `
 const fs = require('node:fs');
 const path = require('node:path');
 const root = __dirname;
@@ -109,14 +128,10 @@ require('node:child_process').spawnSync = (command, args, options = {}) => {
 };
 require('./scripts/stage-backend.cjs');
 `);
-    git(root, 'init', '-q');
-    fs.writeFileSync(path.join(root, '.git/info/exclude'), '/.stage/\n/trace\n/wheel-inputs\n');
-    git(root, 'add', '-A');
-    git(root, 'commit', '-q', '--no-verify', '-m', 'Synthetic project');
-    fn(root);
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
-  }
+  git(root, 'init', '-q');
+  fs.writeFileSync(path.join(root, '.git/info/exclude'), '/.stage/\n/trace\n/wheel-inputs\n');
+  git(root, 'add', '-A');
+  git(root, 'commit', '-q', '--no-verify', '-m', 'Synthetic project');
 }
 
 function run(root, fail, env = process.env) {

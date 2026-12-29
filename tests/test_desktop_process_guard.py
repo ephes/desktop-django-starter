@@ -113,17 +113,30 @@ def test_guard_runs_manage_py_in_process_with_its_arguments(tmp_path: Path) -> N
 
 def test_guard_exits_when_the_shell_closes_stdin(tmp_path: Path) -> None:
     manage = tmp_path / "manage.py"
-    manage.write_text("import time\nif __name__ == '__main__':\n    time.sleep(60)\n")
+    ready = tmp_path / "ready"
+    manage.write_text(
+        "import pathlib, time\n"
+        "if __name__ == '__main__':\n"
+        "    time.sleep(0.1)  # a watchdog that misreads the open pipe strikes here\n"
+        f"    pathlib.Path({str(ready)!r}).touch()\n"
+        "    time.sleep(60)\n"
+    )
 
     process = subprocess.Popen(
         [sys.executable, str(GUARD), "--watch-stdin", "--", str(manage)],
         stdin=subprocess.PIPE,
     )
-    time.sleep(0.5)
-    assert process.poll() is None
+    try:
+        # The command runs and the open pipe keeps it running.
+        wait_until(ready.exists)
+        assert process.poll() is None
 
-    process.stdin.close()  # what the OS does when the shell process dies
-    assert process.wait(timeout=10) in ({0} if sys.platform == "win32" else {0, -9})
+        process.stdin.close()  # what the OS does when the shell process dies
+        assert process.wait(timeout=10) in ({0} if sys.platform == "win32" else {0, -9})
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait(timeout=10)
 
 
 @pytest.mark.skipif(ctypes.sizeof(ctypes.c_void_p) != 8, reason="64-bit layout")

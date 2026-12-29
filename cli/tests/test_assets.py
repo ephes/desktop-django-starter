@@ -13,7 +13,9 @@ import sys
 import tarfile
 import traceback
 import zipfile
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor, TimeoutError
+from contextlib import contextmanager
 from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
@@ -521,12 +523,18 @@ def test_parallel_publications_preserve_placeholder(
     repo, assets = asset_tree
     rename = Path.rename
     first_at_promotion = Event()
-    second_started = Event()
+    second_at_lock = Event()
     release_first = Event()
     publications = []
 
     def sync_second() -> None:
-        second_started.set()
+        @contextmanager
+        def observed_lock(package_dir: Path) -> Iterator[None]:
+            second_at_lock.set()
+            with asset_lock(package_dir):
+                yield
+
+        monkeypatch.setattr(sync_assets, "asset_lock", observed_lock)
         sync_assets.sync()
 
     def pause_first(src: Path, dst: Path) -> Path:
@@ -549,9 +557,9 @@ def test_parallel_publications_preserve_placeholder(
             (repo / "first.txt").write_bytes(b"second first")
             (repo / "nested/last.txt").write_bytes(b"second last")
             second = pool.submit(sync_second)
-            assert second_started.wait(10)
+            assert second_at_lock.wait(10)
             with pytest.raises(TimeoutError):
-                second.result(timeout=1)
+                second.result(timeout=0.1)
         finally:
             release_first.set()
         first.result(timeout=10)

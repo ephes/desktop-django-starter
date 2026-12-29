@@ -181,7 +181,8 @@ else:
     raise AssertionError('Locked backup unexpectedly succeeded')
 """
     try:
-        subprocess.run([sys.executable, "-c", script, str(tmp_path)], check=True, timeout=5)
+        # The error proves the backup deadline. This limit also covers starting Python.
+        subprocess.run([sys.executable, "-c", script, str(tmp_path)], check=True, timeout=30)
         assert sorted(
             p.name for p in (tmp_path / "state").iterdir() if p.name != ".initialize.lock"
         ) == ["0.1.0"]

@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from django.core.management import call_command
 
 ROOT = Path(__file__).resolve().parents[1]
 SCAFFOLD = (
@@ -29,7 +30,7 @@ def scaffold_project(
             args, cwd=project_dir, check=True, capture_output=True, text=True, timeout=60
         )
 
-    run(sys.executable, "-m", "django", "startproject", "mysite", ".")
+    call_command("startproject", "mysite", str(project_dir))
     for name, text in (files or {}).items():
         (project_dir / name).parent.mkdir(parents=True, exist_ok=True)
         (project_dir / name).write_text(text)
