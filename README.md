@@ -248,7 +248,7 @@ regressions run with `npm --prefix shells/electron test`.
 The generated Electron icon outputs under `shells/electron/assets/icons/` are kept in the repo so a fresh clone can still run the shell and packaging flow before local icon-tooling is installed.
 - `just packaged-stage`: build the staged packaged-backend bundle under `.stage/backend`, including the bundled Python runtime
 - `just packaged-start`: rebuild the staged bundle and launch Electron in packaged-like mode against the staged bundled runtime
-- `just packaged-smoke`: rebuild the staged bundle and run a packaged-like Electron smoke launch that auto-exits after load
+- `just packaged-smoke`: rebuild the staged bundle and run a packaged-like Electron smoke launch that auto-exits after load; it exits with status 1 and prints the reason if the app is already open, startup fails or the first page does not load without an HTTP error
 - `just package-dist`: build a local desktop package for the current host target (defaults to `--mac dmg`)
 - `just package-dist-dir`: build an unpacked local desktop app for the current host target
 - `just github-package`: trigger the GitHub Actions cross-platform packaging workflow for the current branch

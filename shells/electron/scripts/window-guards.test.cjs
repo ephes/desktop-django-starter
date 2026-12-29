@@ -250,7 +250,7 @@ test('main window installs both permission handlers before loading any app conte
   }
   vm.runInNewContext(`${createWindowSource}\ncreateWindow(origin, 'test-token');`, {
     BrowserWindow, origin: DJANGO_ORIGIN, path, __dirname,
-    getWindowIconOptions: () => ({}),
+    getWindowIconOptions: () => ({}), isSmokeTest: () => false,
     registerDesktopAuthHeaderInjection() {}, registerWindowNavigationGuards() {},
     registerSessionPermissionPolicy: require('./window-guards.cjs').registerSessionPermissionPolicy
   });

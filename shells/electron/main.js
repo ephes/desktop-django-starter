@@ -54,6 +54,7 @@ let splashShownAt = null;
 let updateInstallInProgress = false;
 let shellSession = null;
 let shellRecoveryConfirmed = false;
+let fatalErrorReported = false;
 const runId = crypto.randomBytes(8).toString("hex");
 const intentionallyStoppedManagedProcesses = new WeakSet();
 
@@ -68,6 +69,21 @@ function focusExistingWindow() {
   }
 
   existingWindow.focus();
+}
+
+function isSmokeTest() {
+  return process.env.DESKTOP_DJANGO_SMOKE_TEST === "1";
+}
+
+function quitAfterFatalError(title, message) {
+  fatalErrorReported = true;
+  if (isSmokeTest()) {
+    // Nobody is there to close a dialog; the exit code reports the failure.
+    process.stderr.write(`${title}: ${message}\n`);
+  } else {
+    dialog.showErrorBox(title, message);
+  }
+  app.quit();
 }
 
 function getRuntimeMode() {
@@ -653,11 +669,7 @@ function startManagedProcess({
         return;
       }
 
-      dialog.showErrorBox(
-        exitTitle,
-        exitMessage(code, signal)
-      );
-      app.quit();
+      quitAfterFatalError(exitTitle, exitMessage(code, signal));
     });
   });
 }
@@ -776,6 +788,27 @@ function applyNavigationGuardAction(event, targetUrl, navigationAction) {
   }
 }
 
+function quitAfterFirstPage(contents) {
+  let httpStatus = 0;
+  contents.on("did-navigate", (_event, _url, httpResponseCode) => {
+    httpStatus = httpResponseCode;
+  });
+  contents.once("did-finish-load", () => {
+    // Django's error pages finish loading too.
+    if (httpStatus >= 400) {
+      quitAfterFatalError("Smoke test failed", `The first page returned HTTP ${httpStatus}.`);
+      return;
+    }
+    setTimeout(() => app.quit(), 750);
+  });
+  contents.on("did-fail-load", (_event, errorCode, errorDescription, _url, isMainFrame) => {
+    // -3 (ERR_ABORTED) means that another navigation replaced this one.
+    if (isMainFrame && errorCode !== -3) {
+      quitAfterFatalError("Smoke test failed", `The first page did not load: ${errorDescription}`);
+    }
+  });
+}
+
 function createWindow(url, authToken) {
   const win = new BrowserWindow({
     width: 1200,
@@ -818,11 +851,9 @@ function createWindow(url, authToken) {
     closeSplashWindow();
   });
 
-  win.webContents.once("did-finish-load", () => {
-    if (process.env.DESKTOP_DJANGO_SMOKE_TEST === "1") {
-      setTimeout(() => app.quit(), 750);
-    }
-  });
+  if (isSmokeTest()) {
+    quitAfterFirstPage(win.webContents);
+  }
 
   registerSessionPermissionPolicy(win.webContents, url);
   registerDesktopAuthHeaderInjection(win, url, authToken);
@@ -943,7 +974,13 @@ ipcMain.handle("desktop:open-app-data-directory", async (event) => {
 // race the backend bootstrap path and run migrations against the same SQLite DB.
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
 if (!gotSingleInstanceLock) {
-  app.quit();
+  if (isSmokeTest()) {
+    process.stderr.write("Smoke test failed: Another instance of the app is already running.\n");
+    // Before "ready", app.quit() would end the process with status 0.
+    app.exit(1);
+  } else {
+    app.quit();
+  }
 }
 
 const quitGuard = createQuitGuard({
@@ -969,7 +1006,7 @@ const quitGuard = createQuitGuard({
   skip: () => (
     !currentAppUrl
     || updateInstallInProgress
-    || process.env.DESKTOP_DJANGO_SMOKE_TEST === "1"
+    || isSmokeTest()
   )
 });
 
@@ -1014,11 +1051,10 @@ app.whenReady()
     } catch (error) {
       if (quitting || updateInstallInProgress) return;
       closeSplashWindow();
-      dialog.showErrorBox(
+      quitAfterFatalError(
         "Startup failed",
         error instanceof Error ? error.message : "Unknown startup failure."
       );
-      app.quit();
     }
   });
 
@@ -1028,7 +1064,7 @@ app.on("will-quit", async (event) => {
   }
 
   event.preventDefault();
-  let exitCode = 0;
+  let exitCode = fatalErrorReported ? 1 : 0;
   try {
     await stopBackends();
     if (shellSession && shellRecoveryConfirmed) {

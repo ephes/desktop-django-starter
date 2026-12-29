@@ -12,6 +12,12 @@
   wrapped need the new `electron-builder-config.cjs`. GitHub Actions builds were
   not affected.
 
+- Let the Electron smoke test fail. A startup error opened a dialog that waited
+  for a click and then exited with status 0, and an HTTP 500 on the first page
+  counted as success, as did a run while the app was already open. The smoke
+  test now prints the reason and exits with status 1. Outside the smoke test,
+  the app also exits with status 1 after a startup or backend failure.
+
 - List the starter-only startup steps and the update feed defaults in the wrap
   skill, so wrapped apps do not fail at startup on missing commands.
 

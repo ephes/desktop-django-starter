@@ -12,12 +12,12 @@ const recoveryCommands = inStarter ? ["recover_stale_routines"] : [];
 
 function runtime(dir = fs.mkdtempSync(path.join(os.tmpdir(), "dds-runtime-")), cleanup, overrides = {}) {
   const app = Object.assign(new EventEmitter(), {
-    requestSingleInstanceLock: () => true,
+    requestSingleInstanceLock: () => overrides.instanceLock ?? true,
     whenReady: () => new Promise(() => {}),
     getPath: () => dir,
     getVersion: () => "0.1.6",
     exit: code => { app.exitStatus = code; },
-    quit: () => {}
+    quit: () => { app.quits = (app.quits ?? 0) + 1; }
   });
   const errors = [];
   const filename = path.join(__dirname, "..", "main.js");
@@ -28,12 +28,12 @@ function runtime(dir = fs.mkdtempSync(path.join(os.tmpdir(), "dds-runtime-")), c
     } : name === "./scripts/orphan-processes.cjs" && cleanup ? {
       ...actualRequire(name), stopOrphanedBackendProcesses: cleanup
     } : name === "electron-updater" ? { autoUpdater: {} } : overrides[name] ?? actualRequire(name),
-    __dirname: path.dirname(filename), process, console: overrides.console ?? console,
-    setTimeout, clearTimeout, URL, AbortController
+    __dirname: path.dirname(filename), process: overrides.process ?? process, console: overrides.console ?? console,
+    setTimeout: overrides.setTimeout ?? setTimeout, clearTimeout, URL, AbortController
   };
   vm.runInNewContext(fs.readFileSync(filename, "utf8") + `
     globalThis.control = {
-      bootstrap, createWindow, prepareForUpdateInstall, environment: getDjangoEnvironment,
+      bootstrap, createWindow, fail: quitAfterFatalError, prepareForUpdateInstall, environment: getDjangoEnvironment,
       activity: fetch => { getActivity = fetch; },
       children: (worker, django) => { taskWorkerProcess = worker; djangoProcess = django; },
       session: value => { shellSession = value; shellRecoveryConfirmed = true; },
@@ -228,6 +228,76 @@ test("Django exit cancels a pending startup probe before the worker or window st
   assert.deepEqual(commands, ["migrate", ...recoveryCommands, "runserver"]);
   assert.equal(windowOpened, false);
   assert.deepEqual(errors, []);
+});
+
+async function smokeRun(act) {
+  const stderr = [];
+  const contents = new QuitTestWindow().webContents;
+  const { app, errors, control } = runtime(os.tmpdir(), undefined, {
+    electron: { BrowserWindow: function () { return Object.assign(new QuitTestWindow(), { webContents: contents }); } },
+    process: {
+      platform: process.platform,
+      env: { ...process.env, DESKTOP_DJANGO_SMOKE_TEST: "1" },
+      stderr: { write: text => stderr.push(text) }
+    },
+    setTimeout: callback => callback()
+  });
+  let quits = 0;
+  app.quit = () => { quits++; };
+  control.createWindow("http://127.0.0.1:1");
+  act(contents, control);
+  assert.equal(quits, 1);
+  app.emit("will-quit", { preventDefault() {} });
+  await new Promise(setImmediate);
+  assert.deepEqual(errors, [], "a dialog would block an unattended smoke test");
+  return { exitStatus: app.exitStatus, stderr: stderr.join("") };
+}
+
+test("the smoke test succeeds when the first page loads", async () => {
+  const result = await smokeRun(contents => {
+    contents.emit("did-navigate", {}, "http://127.0.0.1:1/", 200);
+    contents.emit("did-finish-load");
+  });
+  assert.deepEqual(result, { exitStatus: 0, stderr: "" });
+});
+
+test("the smoke test fails when another instance holds the lock", () => {
+  for (const [smoke, exitStatus, quits, message] of [["1", 1, undefined, /already running/], ["", undefined, 1, /^$/]]) {
+    let stderr = "";
+    const { app, errors } = runtime(os.tmpdir(), undefined, {
+      instanceLock: false,
+      process: {
+        platform: process.platform,
+        env: { ...process.env, DESKTOP_DJANGO_SMOKE_TEST: smoke },
+        stderr: { write: text => { stderr += text; } }
+      }
+    });
+    // app.quit() alone would end Electron with status 0 this early.
+    assert.equal(app.exitStatus, exitStatus);
+    assert.equal(app.quits, quits);
+    assert.match(stderr, message);
+    assert.deepEqual(errors, []);
+  }
+});
+
+test("the smoke test fails without a dialog when startup, the first page or its load fails", async () => {
+  const failures = [
+    [(_contents, control) => control.fail("Startup failed", "no such table"), /Startup failed: no such table/],
+    [contents => {
+      contents.emit("did-navigate", {}, "http://127.0.0.1:1/", 500);
+      contents.emit("did-finish-load");
+    }, /HTTP 500/],
+    [contents => {
+      contents.emit("did-fail-load", {}, -3, "ERR_ABORTED", "", true);
+      contents.emit("did-fail-load", {}, -6, "ERR_FILE_NOT_FOUND", "", false);
+      contents.emit("did-fail-load", {}, -102, "ERR_CONNECTION_REFUSED", "", true);
+    }, /ERR_CONNECTION_REFUSED/]
+  ];
+  for (const [act, message] of failures) {
+    const result = await smokeRun(act);
+    assert.equal(result.exitStatus, 1);
+    assert.match(result.stderr, message);
+  }
 });
 
 test("routine recovery reports late database stderr and blocks backend startup", {
