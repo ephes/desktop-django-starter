@@ -52,6 +52,15 @@ def main(argv: list[str] | None = None) -> None:
         ),
     )
     wrap_parser.add_argument(
+        "--skip-approvals",
+        action="store_true",
+        help=(
+            "With --run, let Claude or Codex work unattended without asking for "
+            "approval, and Codex without its sandbox. Use it only in an isolated "
+            "environment. Pi has no approval prompts."
+        ),
+    )
+    wrap_parser.add_argument(
         "--force",
         action="store_true",
         help=(
@@ -84,6 +93,7 @@ def main(argv: list[str] | None = None) -> None:
             model=args.model,
             force=args.force,
             emit_prompt=args.emit_prompt,
+            skip_approvals=args.skip_approvals,
         )
     elif args.command == "init":
         from dds.wrap import run_init

@@ -2,11 +2,21 @@
 
 ## Unreleased
 
+- Keep the approval prompts of Claude and Codex in `dds wrap --run` and
+  `scripts/wrap --run`. Both now start in your terminal and ask as set in their
+  own configuration. Until now they ran without asking, and Codex without its
+  sandbox. Scripts and other runs without a terminal now stop before launch.
+  In an isolated environment, add `--skip-approvals` for the previous unattended
+  behavior. Pi has no approval prompts and runs as before. Preflight shows which
+  rule applies.
+
 - Package the committed database and media of projects with `manage.py` at the
   repo root when they are wrapped with the experimental staged scaffold. The
   app started empty instead. Projects that are already wrapped need a new
   scaffold, or a copy step for `db.sqlite3` and `media` in `copyRequiredFiles()`
   of `electron/scripts/stage-backend.cjs`.
+
+- Stop `scripts/wrap` when `git status` fails. It reported a clean working tree.
 
 ## CLI 0.1.9 - 2026-12-29
 

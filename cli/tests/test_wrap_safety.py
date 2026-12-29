@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import io
 import json
+import subprocess
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -31,7 +33,7 @@ def test_failed_status_never_launches(monkeypatch, tmp_path, capsys, run_agent, 
     monkeypatch.setattr(wrap, "probe_node_version", lambda path: "v22.12.0")
     monkeypatch.setattr(wrap, "SKILL_PATH", tmp_path / "manage.py")
     monkeypatch.setattr(wrap, "_run_claude", lambda *args: pytest.fail("agent launched"))
-    monkeypatch.setattr(wrap.os, "execvp", lambda *args: pytest.fail("agent launched"))
+    monkeypatch.setattr(wrap, "_exec_agent", lambda command: pytest.fail("agent launched"))
     with pytest.raises(SystemExit) as error:
         wrap.run_wrap(
             run_agent=run_agent, agent="claude", model=None, force=force, emit_prompt=False
@@ -256,8 +258,6 @@ def test_invalid_terminal_sequence_fails(fake_claude, events):
 
 
 def test_child_is_terminated_and_reaped_after_a_stream_error(monkeypatch):
-    import subprocess
-    import sys
     import time
 
     processes = []
@@ -299,3 +299,12 @@ def test_wrap_help_explains_harness_models_and_failed_inspection(capsys):
     help_text = " ".join(capsys.readouterr().out.split())
     assert "saved model is used only for its matching harness" in help_text
     assert "failed Git inspection still blocks" in help_text
+
+
+def test_redirected_output_keeps_the_preflight_before_the_agent():
+    agent = [sys.executable, "-c", "print('agent')"]
+    script = f"from dds import wrap; print('preflight'); wrap._exec_agent({agent!r})"
+    result = subprocess.run(
+        [sys.executable, "-c", script], capture_output=True, text=True, check=True, timeout=60
+    )
+    assert result.stdout.split() == ["preflight", "agent"]

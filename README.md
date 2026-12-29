@@ -106,13 +106,20 @@ uvx desktop-django-starter wrap --run
 uvx desktop-django-starter wrap --run --harness pi --model openai-codex/gpt-6.2-sol
 ```
 
+`--run` starts Claude or Codex interactively in your terminal. They ask for
+approval as set in their own configuration, and preflight shows which rule
+applies. Without a terminal they cannot ask, so the run stops before launch.
+`--skip-approvals` runs Claude or Codex unattended without asking, and Codex
+without its sandbox. Mistakes can then reach files outside the project, so use
+it only in an isolated environment. Pi has no approval prompts and always runs
+without asking.
+
 `dds init` saves a default harness and optional model in user-level config. Then
 `dds wrap --run` resolves the harness in this order: explicit `--harness` or
 `--agent`, saved config, then auto-detect when exactly one supported harness is
 installed. If no config exists yet and stdin is a TTY, `wrap --run` launches
 the same setup flow inline; non-interactive runs fail clearly instead of
-prompting. Current `dds` builds stream concise Claude progress when you choose
-the `claude` harness; older builds could look idle until Claude finished. See
+prompting. With `--skip-approvals`, `dds` streams concise Claude progress. See
 [`docs/agent-use.md`](docs/agent-use.md) for details.
 
 Saved models apply only to the harness they were saved with. An explicit
@@ -150,12 +157,12 @@ nested/multiple roots while excluding hidden, environment and dependency trees
 and directory symlinks; failed discovery prevents harness launch.
 
 Preflight reports when `git rev-parse` or `git status` cannot start. A failed
-Git inspection blocks wrapping even with `--force`. That flag permits known
+Git inspection blocks wrapping even with `--force`, also in `scripts/wrap`. That flag permits known
 uncommitted changes and an existing `electron/` directory. Command failure
 diagnostics are truncated to 800 UTF-8 bytes.
 Move or remove a file or dangling symlink at `electron` before wrapping.
 
-Claude completion requires exactly one terminal `result` with `is_error: false`
+With `--skip-approvals`, Claude completion requires exactly one terminal `result` with `is_error: false`
 (and `subtype: success` if present), plus exit code zero. Missing, malformed,
 duplicate or error results fail even when the process exits zero; nonzero child
 exit codes are preserved. Stream records are limited to 1 MiB each, including

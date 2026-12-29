@@ -70,6 +70,14 @@ uvx desktop-django-starter wrap --run
 uvx desktop-django-starter wrap --run --harness pi --model openai-codex/gpt-6.2-sol
 ```
 
+`--run` starts Claude or Codex interactively in your terminal. They ask for
+approval as set in their own configuration, and preflight shows which rule
+applies. Without a terminal they cannot ask, so the run stops before launch.
+`--skip-approvals` runs Claude or Codex unattended without asking, and Codex
+without its sandbox. Mistakes can then reach files outside the project, so use
+it only in an isolated environment. Pi has no approval prompts and always runs
+without asking.
+
 `dds init` saves a user-level default harness plus an optional freeform default
 model. Then `dds wrap --run` resolves the harness in this order: explicit CLI
 flags, saved config, then auto-detect when exactly one supported harness is
@@ -88,13 +96,12 @@ On Unix-like systems, both commands use `$XDG_CONFIG_HOME/dds/config.toml`
 when `XDG_CONFIG_HOME` is absolute. An unset, empty, or relative value selects
 `~/.config/dds/config.toml` regardless of the working directory.
 
-When using the `claude` harness, current `dds` builds stream concise progress
-while the agent works. Successfully decoded JSON records that are not objects
+With `--skip-approvals`, the `claude` harness streams concise progress while the
+agent works. Successfully decoded JSON records that are not objects
 are skipped; empty or
 whitespace-only tool errors display `claude tool error: unknown error`. These
 formatted records do not interrupt progress; terminal-result validation is separate.
-Older builds delegated to Claude's default `-p` text
-output, which could make a long wrapping run look idle until Claude exited.
+
 Use `--harness` and `--model` to choose the agent harness and model. `--agent`
 remains available as a backward-compatible alias.
 
@@ -137,10 +144,10 @@ No discovered `manage.py` blocks launch even with `--force`. Tool absence is
 advisory only in preflight-only mode.
 
 Preflight requires a successful `git status`. A failed inspection blocks wrapping
-even with `--force`; that flag permits known uncommitted changes and an existing
-`electron/` directory. Command failure diagnostics are truncated to 800 UTF-8 bytes.
+even with `--force`, also in `scripts/wrap`; that flag permits known uncommitted
+changes and an existing `electron/` directory. Command failure diagnostics are truncated to 800 UTF-8 bytes.
 
-Claude completion requires exactly one terminal `result` with `is_error: false`
+With `--skip-approvals`, Claude completion requires exactly one terminal `result` with `is_error: false`
 (and `subtype: success` if present), plus exit code zero. Missing, malformed,
 duplicate or error results fail even when the process exits zero; nonzero child
 exit codes are preserved. Stream records are limited to 1 MiB each, including
@@ -149,7 +156,7 @@ screenshot that Claude reads, are skipped with a note; an oversized final result
 counts as missing. Progress output is truncated to 4096 UTF-8 bytes per event;
 records are processed without retaining a transcript.
 
-On POSIX, the Claude streaming runner owns a separate process group. When the
+On POSIX, this Claude streaming runner owns a separate process group. When the
 stream finishes, on Ctrl-C (`KeyboardInterrupt`), or on an in-process stream/read
 error, it sends TERM to that group, waits up to five seconds, then sends KILL to
 remaining signalable members even if the leader already exited. It reaps the

@@ -264,12 +264,13 @@ def test_saved_model_matches_wrap_preflight(
 
     monkeypatch.setattr(subprocess, "run", preflight)
     launches = []
-    monkeypatch.setattr(os, "execvp", lambda name, argv: launches.append((name, argv)))
+    monkeypatch.setattr(wrap, "_exec_agent", launches.append)
+    monkeypatch.setattr(wrap, "_has_terminal", lambda: True)
 
     main(["wrap", "--run"])
 
-    [(name, argv)] = launches
-    assert name == harness
+    [argv] = launches
+    assert argv[0] == harness
     assert argv[argv.index("--model") + 1] == model
 
 
@@ -316,7 +317,8 @@ def test_node_version_prerequisite(
 
     monkeypatch.setattr(subprocess, "run", run_local_check)
     launches = []
-    monkeypatch.setattr(os, "execvp", lambda name, argv: launches.append(name))
+    monkeypatch.setattr(wrap, "_exec_agent", lambda command: launches.append(command[0]))
+    monkeypatch.setattr(wrap, "_has_terminal", lambda: True)
 
     if mode == "doctor":
         code, out, err = invoke_readonly(tool_installation, capsys)
@@ -377,7 +379,8 @@ def test_node_from_current_directory_is_never_run(
 
     monkeypatch.setattr(subprocess, "run", run_local_check)
     launches = []
-    monkeypatch.setattr(os, "execvp", lambda name, argv: launches.append(name))
+    monkeypatch.setattr(wrap, "_exec_agent", lambda command: launches.append(command[0]))
+    monkeypatch.setattr(wrap, "_has_terminal", lambda: True)
 
     if mode == "doctor":
         with pytest.raises(SystemExit) as exit_info:

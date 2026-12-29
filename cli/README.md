@@ -11,6 +11,8 @@ uvx desktop-django-starter wrap          # preflight only
 uvx desktop-django-starter wrap --run    # preflight + invoke agent
 ```
 
+Claude and Codex ask for approval in your terminal. Pi has no approval prompts.
+
 Or install for repeated use:
 
 ```bash
@@ -49,9 +51,16 @@ A config file that disappears before it can be opened is treated as missing.
 Other read failures, such as permission errors, stop harness resolution and
 report the config path.
 
-When using the `claude` harness, `--run` streams concise progress lines while
-Claude works. Older `dds` builds delegated to Claude's default text output,
-which could look idle until the agent finished.
+`--run` starts Claude or Codex interactively in your terminal. They ask for
+approval as set in their own configuration, and preflight shows which rule
+applies. Without a terminal they cannot ask, so the run stops before launch.
+`--skip-approvals` runs Claude or Codex unattended without asking, and Codex
+without its sandbox. Mistakes can then reach files outside the project, so use
+it only in an isolated environment. Pi has no approval prompts and always runs
+without asking.
+
+With `--skip-approvals`, the `claude` harness streams concise progress lines
+while Claude works.
 
 Saved models apply only to the harness they were saved with. An explicit
 `--model` takes precedence over a saved model. If you switch harnesses without
@@ -82,7 +91,7 @@ Preflight requires a successful `git status`. A failed inspection blocks wrappin
 even with `--force`; that flag permits known uncommitted changes and an existing
 `electron/` directory. Command failure diagnostics are truncated to 800 UTF-8 bytes.
 
-Claude completion requires exactly one terminal `result` with `is_error: false`
+With `--skip-approvals`, Claude completion requires exactly one terminal `result` with `is_error: false`
 (and `subtype: success` if present), plus exit code zero. Missing, malformed,
 duplicate or error results fail even when the process exits zero; nonzero child
 exit codes are preserved. Stream records are limited to 1 MiB each, including
@@ -95,6 +104,7 @@ Options:
 - `--run` — invoke the agent after preflight passes
 - `--agent NAME`, `--harness NAME` — agent harness to use: `claude`, `pi`, `codex`; overrides saved config or auto-detect
 - `--model NAME` — model to pass to the selected agent; overrides the saved default model
+- `--skip-approvals` — with `--run`, let Claude or Codex run unattended without asking for approval, and Codex without its sandbox; only for isolated environments
 - `--force` — permit known dirty worktrees and existing `electron/` directories
 - `--emit-prompt` — print the resolved wrapping prompt to stdout
 

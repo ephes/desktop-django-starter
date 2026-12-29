@@ -196,6 +196,19 @@ def _format_claude_stream_event(line: str) -> list[str]:
     return []
 
 
+def _interactive_command(
+    harness: str, resolved_prompt: str, assets_str: str, model: str | None
+) -> list[str]:
+    """Start Claude or Codex in the terminal, where it can ask for approval."""
+    command = [harness, resolved_prompt]
+    if harness == "claude":
+        # Codex reads the assets anyway, and its --add-dir would make them writable.
+        command.extend(["--add-dir", assets_str])
+    if model:
+        command.extend(["--model", model])
+    return command
+
+
 def _claude_command(resolved_prompt: str, assets_str: str, model: str | None) -> list[str]:
     command = [
         "claude",
@@ -237,6 +250,14 @@ def _codex_command(resolved_prompt: str, assets_str: str, model: str | None) -> 
         command.extend(["--model", model])
     command.append(resolved_prompt)
     return command
+
+
+def _exec_agent(command: list[str]) -> None:
+    sys.stdout.flush()  # exec would drop the buffered preflight of a redirected run
+    if os.name == "nt":
+        # exec on Windows would hand the terminal back to the shell at once.
+        sys.exit(subprocess.call(command))  # noqa: S603
+    os.execvp(command[0], command)
 
 
 def _claude_records(stream: BinaryIO) -> Iterator[str]:
@@ -371,6 +392,21 @@ class _ResolvedRunConfig:
 
 def _stdin_is_tty() -> bool:
     return bool(getattr(sys.stdin, "isatty", lambda: False)())
+
+
+def _has_terminal() -> bool:
+    """Without a terminal, Claude and Codex cannot ask for approval."""
+    return _stdin_is_tty() and sys.stdout.isatty()
+
+
+def _describe_approvals(harness: str, skip_approvals: bool) -> str:
+    if harness == "pi":
+        return "none, pi has no approval prompts"
+    if not skip_approvals:
+        return f"{harness} asks as set in its own configuration"
+    if harness == "codex":
+        return "skipped, codex runs every action without asking and without its sandbox"
+    return f"skipped, {harness} runs every action without asking"
 
 
 def _model_prompt_hint(harness: str) -> str:
@@ -616,6 +652,7 @@ def run_wrap(
     model: str | None,
     force: bool,
     emit_prompt: bool,
+    skip_approvals: bool = False,
 ) -> None:
     # --emit-prompt: just output the resolved prompt and exit
     if emit_prompt:
@@ -642,6 +679,7 @@ def run_wrap(
             print(f"  model: {DEFAULT_PI_MODEL} (wrapper default)")
         else:
             print("  model: harness default")
+        print(f"  approvals: {_describe_approvals(resolved_run.harness, skip_approvals)}")
     print()
 
     # 1. Git repo (hard error, always)
@@ -740,6 +778,11 @@ def run_wrap(
                 pf.error(f"{resolved_run.harness} not found on PATH")
         else:
             pf.ok(f"{resolved_run.harness} found ({_describe_harness_source(resolved_run)})")
+        if resolved_run.harness != "pi" and not skip_approvals and not _has_terminal():
+            pf.error(
+                f"{resolved_run.harness} needs a terminal to ask for approval "
+                "(in an isolated environment, --skip-approvals runs it without asking)"
+            )
 
     # Verdict
     print()
@@ -753,19 +796,29 @@ def run_wrap(
         resolved_prompt = _generate_prompt()
         assets_str = str(ASSETS_PATH)
 
-        if resolved_run.harness == "claude":
-            _run_claude(resolved_prompt, assets_str, resolved_run.model)
-        elif resolved_run.harness == "pi":
+        if resolved_run.harness == "pi":
             # pi doesn't support --add-dir; absolute paths in prompt are sufficient
-            os.execvp("pi", _pi_command(resolved_prompt, resolved_run.model))
+            _exec_agent(_pi_command(resolved_prompt, resolved_run.model))
+        elif not skip_approvals:
+            _exec_agent(
+                _interactive_command(
+                    resolved_run.harness, resolved_prompt, assets_str, resolved_run.model
+                )
+            )
+        elif resolved_run.harness == "claude":
+            _run_claude(resolved_prompt, assets_str, resolved_run.model)
         elif resolved_run.harness == "codex":
-            os.execvp("codex", _codex_command(resolved_prompt, assets_str, resolved_run.model))
+            _exec_agent(_codex_command(resolved_prompt, assets_str, resolved_run.model))
     else:
         print()
         print("To wrap this project:")
         print()
         print("  dds init")
         print("  dds wrap --run")
+        print()
+        print("Claude and Codex ask for approval as set in their own configuration.")
+        print("Pi has no approval prompts. To run Claude or Codex unattended and without")
+        print("approvals, use an isolated environment and add --skip-approvals.")
         print()
         print("With a different agent:")
         print()

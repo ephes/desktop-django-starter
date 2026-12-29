@@ -49,7 +49,8 @@ def preflight(tmp_path, monkeypatch):
     monkeypatch.setattr(wrap.subprocess, "run", git)
     monkeypatch.setattr(wrap.subprocess, "Popen", lambda *a, **k: pytest.fail("unexpected child"))
     monkeypatch.setattr(wrap, "_run_claude", lambda *args: launches.append("claude"))
-    monkeypatch.setattr(wrap.os, "execvp", lambda name, argv: launches.append(name))
+    monkeypatch.setattr(wrap, "_exec_agent", lambda command: launches.append(command[0]))
+    monkeypatch.setattr(wrap, "_has_terminal", lambda: True)
     monkeypatch.setattr(wrap, "run_init", lambda *a, **k: pytest.fail("setup invoked"))
     return tmp_path, git_calls, launches
 
@@ -163,6 +164,49 @@ def test_failed_discovery_blocks_every_harness(preflight, capsys, directory, har
     assert not launches
 
 
+@pytest.mark.parametrize("harness", ["claude", "codex"])
+def test_agents_keep_their_approvals_unless_asked_otherwise(
+    preflight, monkeypatch, capsys, harness
+):
+    root, _, _ = preflight
+    plant(root, ["manage.py"])
+    commands = []
+    monkeypatch.setattr(wrap, "_exec_agent", commands.append)
+    monkeypatch.setattr(
+        wrap, "_run_claude", lambda *args: commands.append(wrap._claude_command(*args))
+    )
+
+    main(["wrap", "--run", "--harness", harness])
+    [command] = commands
+    expected = [harness, "synthetic prompt"]
+    if harness == "claude":
+        expected += ["--add-dir", str(wrap.ASSETS_PATH)]
+    assert command == expected
+    assert f"approvals: {harness} asks" in capsys.readouterr().out
+
+    main(["wrap", "--run", "--harness", harness, "--skip-approvals"])
+    assert any(argument.startswith("--dangerously") for argument in commands[1])
+    assert "approvals: skipped" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("harness", ["claude", "pi", "codex"])
+@pytest.mark.parametrize("skip", [False, True])
+def test_agent_that_cannot_ask_is_not_launched(preflight, monkeypatch, capsys, harness, skip):
+    root, _, launches = preflight
+    plant(root, ["manage.py"])
+    monkeypatch.setattr(wrap, "_has_terminal", lambda: False)
+    args = ["wrap", "--run", "--harness", harness] + (["--skip-approvals"] if skip else [])
+    if skip or harness == "pi":
+        main(args)
+        assert launches == [harness]
+    else:
+        with pytest.raises(SystemExit) as error:
+            main(args)
+        assert error.value.code == 1
+        assert f"{harness} needs a terminal to ask for approval" in capsys.readouterr().err
+        assert not launches
+
+
 @pytest.mark.parametrize("harness", ["claude", "pi", "codex"])
 def test_multiple_projects_remain_inspectable(preflight, capsys, harness):
     root, _, launches = preflight
@@ -186,7 +230,7 @@ def test_pi_default_model_is_used_and_advertised(preflight, capsys, monkeypatch,
 
     if mode == "launch":
         commands = []
-        monkeypatch.setattr(wrap.os, "execvp", lambda name, argv: commands.append(argv))
+        monkeypatch.setattr(wrap, "_exec_agent", commands.append)
         main(["wrap", "--run", "--harness", "pi"])
         assert commands[0][:3] == ["pi", "--model", approved_model]
     elif mode == "help":
@@ -266,14 +310,11 @@ def test_selected_model_is_passed_through(preflight, monkeypatch, harness, appro
     save_wrapper_config(WrapperConfig(harness, saved), default_config_path())
     selected_models = []
 
-    def record_exec(name, argv):
-        assert name == harness
-        selected_models.append(argv[argv.index("--model") + 1])
+    def record_exec(command):
+        assert command[0] == harness
+        selected_models.append(command[command.index("--model") + 1])
 
-    monkeypatch.setattr(wrap.os, "execvp", record_exec)
-    monkeypatch.setattr(
-        wrap, "_run_claude", lambda prompt, assets, model: selected_models.append(model)
-    )
+    monkeypatch.setattr(wrap, "_exec_agent", record_exec)
     main(["wrap", "--run", "--model", approved])
 
     assert selected_models == [approved]

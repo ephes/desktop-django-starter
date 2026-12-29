@@ -11,8 +11,9 @@ Apply the skill to this Django project (the current working directory). Follow t
 skill's "Strategy: Copy and Adapt" section: copy the starter's Electron files into
 this project's `electron/` directory, then adapt them to this project's structure.
 
-Implement directly. Do not present a plan or ask for confirmation — this is an
-unattended run with no human in the loop.
+Implement directly. Do not present a plan or ask for confirmation of the plan; the
+run may be unattended. If your harness asks for approval of an action, leave that
+prompt to it and do not work around it.
 
 Critical points — read the skill carefully on these:
 - Use flat settings files (base_settings.py, packaged_settings.py), NOT a settings package.

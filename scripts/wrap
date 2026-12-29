@@ -17,6 +17,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 starter_repo=""
 run_agent=false
 agent="claude"
+skip_approvals=false
 force=false
 emit_prompt=false
 
@@ -32,6 +33,10 @@ Options:
                    (default: inferred from this script's location)
   --run            Invoke the agent after preflight passes
   --agent NAME     Agent to use: claude (default), pi, codex
+  --skip-approvals With --run, let Claude or Codex work unattended without
+                   asking for approval, and Codex without its sandbox.
+                   Use it only in an isolated environment.
+                   Pi has no approval prompts.
   --force          Bypass dirty-worktree and existing-electron/ checks
   --emit-prompt    Print the resolved wrapping prompt to stdout and exit
   -h, --help       Show this help
@@ -47,6 +52,7 @@ while [[ $# -gt 0 ]]; do
         --agent)
             [[ $# -ge 2 ]] || { echo "error: --agent requires a name" >&2; exit 1; }
             agent="$2"; shift 2 ;;
+        --skip-approvals) skip_approvals=true; shift ;;
         --force)        force=true; shift ;;
         --emit-prompt)  emit_prompt=true; shift ;;
         -h|--help)      usage; exit 0 ;;
@@ -120,8 +126,10 @@ else
     preflight_ok "Starter repo: ${starter_repo}"
 fi
 
-# 3. Clean worktree (--force downgrades to warning)
-if [[ -n "$(git status --porcelain 2>/dev/null)" ]]; then
+# 3. Status must succeed; --force only permits a known dirty worktree
+if ! worktree_status="$(git status --porcelain)"; then
+    preflight_error "git status failed"
+elif [[ -n "${worktree_status}" ]]; then
     if [[ "${force}" == true ]]; then
         preflight_warn "Working tree has uncommitted changes (--force, continuing)"
     else
@@ -187,6 +195,21 @@ if [[ "${run_agent}" == true ]]; then
     else
         preflight_ok "${agent} found"
     fi
+
+    # Without a terminal, Claude and Codex cannot ask for approval
+    if [[ "${agent}" == pi ]]; then
+        preflight_warn "Approvals: none, pi has no approval prompts"
+    elif [[ "${skip_approvals}" == true ]]; then
+        if [[ "${agent}" == codex ]]; then
+            preflight_warn "Approvals: skipped, codex runs every action without asking and without its sandbox"
+        else
+            preflight_warn "Approvals: skipped, ${agent} runs every action without asking"
+        fi
+    elif [[ -t 0 && -t 1 ]]; then
+        preflight_ok "Approvals: ${agent} asks as set in its own configuration"
+    else
+        preflight_error "${agent} needs a terminal to ask for approval (in an isolated environment, --skip-approvals runs it without asking)"
+    fi
 fi
 
 # Verdict
@@ -222,6 +245,9 @@ if [[ "${run_agent}" == true ]]; then
 
     case "${agent}" in
         claude)
+            if [[ "${skip_approvals}" != true ]]; then
+                exec claude "${resolved_prompt}" --add-dir "${starter_repo}"
+            fi
             echo ""
             echo "Starting claude. Its default text output may be quiet until the agent exits."
             exec claude --dangerously-skip-permissions \
@@ -234,6 +260,10 @@ if [[ "${run_agent}" == true ]]; then
                 < /dev/null
             ;;
         codex)
+            if [[ "${skip_approvals}" != true ]]; then
+                # Codex reads the starter anyway; --add-dir would make it writable.
+                exec codex "${resolved_prompt}"
+            fi
             exec codex exec --dangerously-bypass-approvals-and-sandbox \
                 --add-dir "${starter_repo}" \
                 "${resolved_prompt}"
@@ -244,6 +274,10 @@ else
     echo "To wrap this project:"
     echo ""
     echo "  ${quoted_script}${starter_flag} --run"
+    echo ""
+    echo "Claude and Codex ask for approval as set in their own configuration."
+    echo "Pi has no approval prompts. To run Claude or Codex unattended and without"
+    echo "approvals, use an isolated environment and add --skip-approvals."
     echo ""
     echo "With a different agent:"
     echo ""
