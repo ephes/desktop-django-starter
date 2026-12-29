@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## CLI 0.1.9 - 2026-12-29
+
+This releases the `desktop-django-starter` CLI on PyPI. The CLI ships the wrap
+skill, the Electron files and the staging scripts from this repository, so new
+wraps get the changes to them below. The most important one is the security
+entry about private files in packages.
+
+Apps that are already wrapped do not change by themselves. Replace
+`stage-backend.cjs`, `project-files.cjs`, `electron-builder-config.cjs` and
+`orphan-processes.cjs`, take over the changes in `main.js`, and raise Electron
+to 45.8.2 in `package.json`. The entry about media needs a change in the app's
+own runtime helper.
+
+The app itself is not released with this version. Its next release from main
+includes the changes in this section and in the one below.
+
 - Fix what a walk through the app as a user turned up:
   - Clicking "Save" again while the first click is still being saved no longer
     stores the pony twice or reports a conflict with your own change. "Release
@@ -110,6 +126,8 @@
 
 - Import `settings` in the URLconf that the staged scaffold extends. Projects
   created with `startproject` failed with a `NameError` after Stage 1.
+
+## CLI 0.1.8 - 2026-12-17 and earlier
 
 - Release the `desktop-django-starter` CLI as `0.1.8` on PyPI, the first CLI
   release since `0.1.6`. It skips `0.1.7`, which is the app's security line.

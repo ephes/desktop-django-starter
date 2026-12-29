@@ -142,7 +142,7 @@ npm --prefix electron test  # node-side tests
 ## Version
 
 Every wrap is stamped with the `dds` version so you can reproduce results.
-The package version tracks the starter repo release.
+The CLI has its own version number, separate from the starter app's releases.
 
 ## Maintainer release
 
@@ -151,6 +151,8 @@ Build and publish the PyPI wrapper package from the repo root:
 ```bash
 just cli-publish
 ```
+
+Then tag the released commit as `cli-v<version>` and push the tag.
 
 The `cli-publish` recipe runs `cli-test` and `cli-build` first. The PyPI wrapper
 package is the `cli/` subproject. Use `just cli-build` or `just cli-publish`
