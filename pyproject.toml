@@ -12,7 +12,7 @@ authors = [
     { name = "Jochen Wersdoerfer" },
 ]
 dependencies = [
-    "Django==6.1.2",
+    "Django==6.1.4",
     "semver>=3.0.4",
     "packaging>=24.2",
     "django-browser-reload>=1.21.0",

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Update Django to 6.1.4, Electron to 45.8.2 and the Python `semver` package to
+  3.2.2 for security fixes, along with `sqlparse`, `soupsieve`, `cross-spawn`
+  and the Rust crates `cookie`, `serde_json`, `url` and `zbus`.
+
 - Ship the Play font with the app instead of loading it from Google Fonts. Every
   page waited for that stylesheet, so a network that accepted the connection but
   never answered left the window empty for 30 seconds and kept Electron on its
