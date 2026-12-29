@@ -299,7 +299,8 @@ function stubBuild(root, current, program, { cargoBody, stageBody = 'process.exi
   const scripts = path.join(tauri, 'scripts');
   const tools = path.join(root, 'tools');
   fs.mkdirSync(scripts, { recursive: true });
-  fs.mkdirSync(path.join(tauri, 'node_modules/.bin'), { recursive: true });
+  fs.mkdirSync(path.join(tauri, 'node_modules/@tauri-apps/cli'), { recursive: true });
+  fs.mkdirSync(path.join(root, 'scripts'));
   fs.mkdirSync(tools);
   for (const file of ['build-tauri.mjs', 'packaged-smoke.mjs']) {
     fs.copyFileSync(path.join(__dirname, '../../tauri/scripts', file), path.join(scripts, file));
@@ -307,9 +308,9 @@ function stubBuild(root, current, program, { cargoBody, stageBody = 'process.exi
   const executable = (name, body) => fs.writeFileSync(name, '#!' + process.execPath + '\n' + body + '\n', { mode: 0o755 });
   const metadata = JSON.stringify({ target_directory: path.join(root, 'custom-target') });
   executable(path.join(tools, 'cargo'), cargoBody ?? 'console.log(' + JSON.stringify(metadata) + ');');
-  executable(path.join(tools, 'npm'), stageBody);
+  fs.writeFileSync(path.join(root, 'scripts/stage-backend.cjs'), stageBody);
   const bundler = `require('node:fs').writeFileSync(${JSON.stringify(current)}, ${JSON.stringify(program)}, { mode: 0o755 });`;
-  executable(path.join(tauri, 'node_modules/.bin/tauri'), bundler);
+  fs.writeFileSync(path.join(tauri, 'node_modules/@tauri-apps/cli/tauri.js'), bundler);
   return {
     entry: path.join(scripts, 'build-tauri.mjs'),
     env: { ...process.env, PATH: tools + path.delimiter + process.env.PATH },

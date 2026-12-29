@@ -24,6 +24,13 @@
 - List the starter-only startup steps and the update feed defaults in the wrap
   skill, so wrapped apps do not fail at startup on missing commands.
 
+- Restart the Tauri app after it installed an update on macOS and Linux. It
+  stayed open with a stopped backend. If the installation fails at that point,
+  the app now exits after the error message.
+
+- Start the Tauri CLI through Node.js instead of `tauri.cmd` and `npm.cmd`,
+  which current Node.js versions refuse to run on Windows without a shell.
+
 - Ship the Play font with the app instead of loading it from Google Fonts. Every
   page waited for that stylesheet, so a network that accepted the connection but
   never answered left the window empty for 30 seconds and kept Electron on its

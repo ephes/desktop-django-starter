@@ -4,12 +4,9 @@ import { fileURLToPath } from "node:url";
 
 const tauriRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const repoRoot = path.resolve(tauriRoot, "..", "..");
-const tauriBinary = path.join(
-  tauriRoot,
-  "node_modules",
-  ".bin",
-  process.platform === "win32" ? "tauri.cmd" : "tauri"
-);
+// Run the CLI's script with this Node.js: on Windows, Node.js refuses to spawn
+// the tauri.cmd shim without a shell.
+const tauriCli = path.join(tauriRoot, "node_modules", "@tauri-apps", "cli", "tauri.js");
 
 const env = { ...process.env };
 
@@ -32,7 +29,7 @@ if (env.DESKTOP_DJANGO_RUNTIME_MODE === "packaged" && !env.DESKTOP_DJANGO_BACKEN
   env.DESKTOP_DJANGO_BACKEND_ROOT = path.join(repoRoot, ".stage", "backend");
 }
 
-const child = spawn(tauriBinary, ["dev"], {
+const child = spawn(process.execPath, [tauriCli, "dev"], {
   cwd: tauriRoot,
   env,
   stdio: "inherit"

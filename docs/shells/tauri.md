@@ -19,7 +19,7 @@ Current responsibilities:
 - run packaged Python children with `PYTHONDONTWRITEBYTECODE=1`, so they never write `__pycache__` files into the app bundle
 - run `recover_stale_routines` after migrations and before starting Django and the new worker
 - ask before quitting while background tasks are running or queued: closing the main window, Cmd+Q, or any other exit request is held, the shell reads `GET /desktop/activity/` with the auth token (1-second timeouts, off the main thread), and if tasks are active shows a "Quit" / "Cancel" dialog. Idle, a failed request, or "Quit" continue with the normal exit (children stopped, session marked clean); smoke runs, startup-error exits and update installs never ask, and a second quit request while the dialog is open does not open another one
-- in packaged mode, check a configured HTTPS updater endpoint after the first main-window load and prompt before downloading/installing a newer signed update
+- in packaged mode, check a configured HTTPS updater endpoint after the first main-window load and prompt before downloading/installing a newer signed update. The app restarts into the installed version; if the installation fails after Django and the worker were stopped, it shows the error and exits
 - consume the shared staged backend from `.stage/backend/` for packaged-like runs and local bundle builds
 - bundle shell-local icon outputs generated into `shells/tauri/src-tauri/icons/` from the shared source art under `assets/brand/`
 - build hosted CI artifacts through [`.github/workflows/tauri-packages.yml`](../../.github/workflows/tauri-packages.yml), including updater payloads and `.sig` files when a signing key is configured

@@ -741,6 +741,17 @@ fn prompt_to_install_update(app: &AppHandle, current_version: &str, next_version
         .blocking_show()
 }
 
+/// Once the download has finished, Django and the worker are stopped, so a
+/// failure after that leaves nothing for the window to talk to.
+fn update_error_message(error: &str, backend_stopped: bool) -> String {
+    let message = format!("Tauri could not download or install the update.\n\n{error}");
+    if backend_stopped {
+        format!("{message}\n\nThe app will now close. Please start it again.")
+    } else {
+        message
+    }
+}
+
 fn show_update_error(app: AppHandle, message: String) {
     thread::spawn(move || {
         app.dialog()
@@ -748,6 +759,9 @@ fn show_update_error(app: AppHandle, message: String) {
             .title("Update Failed")
             .kind(MessageDialogKind::Error)
             .blocking_show();
+        if is_quitting(&app) {
+            app.exit(1);
+        }
     });
 }
 
@@ -810,7 +824,7 @@ fn start_update_check(app: AppHandle) {
         }
 
         let app_for_exit = app.clone();
-        if let Err(error) = update
+        let result = update
             .download_and_install(
                 |_, _| {},
                 move || {
@@ -822,12 +836,14 @@ fn start_update_check(app: AppHandle) {
                     stop_managed_processes(&app_for_exit);
                 },
             )
-            .await
-        {
-            show_update_error(
-                app.clone(),
-                format!("Tauri could not download or install the update.\n\n{error}"),
-            );
+            .await;
+        match result {
+            // Only the Windows installer ends this process itself.
+            Ok(()) => app.restart(),
+            Err(error) => {
+                let message = update_error_message(&error.to_string(), is_quitting(&app));
+                show_update_error(app, message);
+            }
         }
     });
 }
@@ -1463,6 +1479,7 @@ mod tests {
         command_line_has_app_key, exit_confirmation_message, find_orphan_processes,
         is_trusted_bridge_caller, manage_command_args, parse_activity_response,
         parse_process_list, parse_shell_session, parse_updater_endpoints, state_dir_name,
+        update_error_message,
         ActivityCounts, GuardIdentity, ShellSession,
     };
     use std::ffi::OsString;
@@ -1621,6 +1638,14 @@ mod tests {
             endpoints[1].as_str(),
             "https://updates.example.test/fallback.json"
         );
+    }
+
+    #[test]
+    fn update_error_announces_the_exit_only_after_the_backend_stopped() {
+        let running = update_error_message("no network", false);
+        assert!(running.contains("no network"));
+        assert!(!running.contains("start it again"));
+        assert!(update_error_message("disk full", true).contains("start it again"));
     }
 
     #[test]

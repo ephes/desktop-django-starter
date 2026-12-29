@@ -6,13 +6,9 @@ import { buildOutputRoots, changedArtifacts, snapshotBundleArtifacts, resolveSmo
 
 const tauriRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const repoRoot = path.resolve(tauriRoot, "..", "..");
-const tauriBinary = path.join(
-  tauriRoot,
-  "node_modules",
-  ".bin",
-  process.platform === "win32" ? "tauri.cmd" : "tauri"
-);
-const npmCommand = process.platform === "win32" ? "npm.cmd" : "npm";
+// Run the CLI's script with this Node.js: on Windows, Node.js refuses to spawn
+// the tauri.cmd shim without a shell.
+const tauriCli = path.join(tauriRoot, "node_modules", "@tauri-apps", "cli", "tauri.js");
 
 let smokeTest = false;
 const forwardedArgs = [];
@@ -155,8 +151,8 @@ const bundleRoots = buildOutputRoots(layout);
 const timeoutMs = smokeTest ? smokeTimeout() : undefined;
 const beforeBuild = snapshotBundleArtifacts(bundleRoots, { smokeTest });
 
-run(npmCommand, ["run", "stage-backend"], { cwd: tauriRoot });
-run(tauriBinary, ["build", ...buildArgs], { cwd: tauriRoot, env: process.env });
+run(process.execPath, [path.join(repoRoot, "scripts", "stage-backend.cjs")], { cwd: tauriRoot });
+run(process.execPath, [tauriCli, "build", ...buildArgs], { cwd: tauriRoot, env: process.env });
 // Re-evaluate roots after the build to admit a newly created configured target.
 const currentRoots = buildOutputRoots(layout);
 const changed = changedArtifacts(beforeBuild, snapshotBundleArtifacts(currentRoots, { smokeTest }));
