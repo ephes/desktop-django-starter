@@ -2,9 +2,29 @@
 
 ## Unreleased
 
-- Keep the approval prompts of Claude and Codex in `dds wrap --run` and
-  `scripts/wrap --run`. Both now start in your terminal and ask as set in their
-  own configuration. Until now they ran without asking, and Codex without its
+## CLI 0.1.9 - 2026-12-29
+
+This releases the `desktop-django-starter` CLI on PyPI. The CLI ships the wrap
+skill, the Electron files and the staging scripts from this repository, so new
+wraps get the changes to them below. The most important one is the security
+entry about private files in packages.
+
+**Breaking:** `dds wrap --run` with Claude or Codex now needs a terminal, because
+both ask for approval there. Scripts and CI jobs must add `--skip-approvals`, or
+the run stops before launch. Use that option only in an isolated environment.
+
+Apps that are already wrapped do not change by themselves. Replace
+`stage-backend.cjs`, `project-files.cjs`, `electron-builder-config.cjs` and
+`orphan-processes.cjs`, take over the changes in `main.js`, and raise Electron
+to 45.8.2 in `package.json`. The entry about media needs a change in the app's
+own runtime helper.
+
+The app itself is not released with this version. Its next release from main
+includes the changes in this section and in the one below.
+
+- **Breaking for unattended runs:** keep the approval prompts of Claude and
+  Codex in `dds wrap --run` and `scripts/wrap --run`. Both now start in your
+  terminal and ask as set in their own configuration. Until now they ran without asking, and Codex without its
   sandbox. Scripts and other runs without a terminal now stop before launch.
   In an isolated environment, add `--skip-approvals` for the previous unattended
   behavior. Pi has no approval prompts and runs as before. Preflight shows which
@@ -17,22 +37,6 @@
   of `electron/scripts/stage-backend.cjs`.
 
 - Stop `scripts/wrap` when `git status` fails. It reported a clean working tree.
-
-## CLI 0.1.9 - 2026-12-29
-
-This releases the `desktop-django-starter` CLI on PyPI. The CLI ships the wrap
-skill, the Electron files and the staging scripts from this repository, so new
-wraps get the changes to them below. The most important one is the security
-entry about private files in packages.
-
-Apps that are already wrapped do not change by themselves. Replace
-`stage-backend.cjs`, `project-files.cjs`, `electron-builder-config.cjs` and
-`orphan-processes.cjs`, take over the changes in `main.js`, and raise Electron
-to 45.8.2 in `package.json`. The entry about media needs a change in the app's
-own runtime helper.
-
-The app itself is not released with this version. Its next release from main
-includes the changes in this section and in the one below.
 
 - Fix what a walk through the app as a user turned up:
   - Clicking "Save" again while the first click is still being saved no longer
