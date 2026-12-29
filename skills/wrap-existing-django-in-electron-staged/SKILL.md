@@ -180,6 +180,10 @@ Use it after Stage 2 or Stage 3 when a concrete verification step fails.
 - Treat Stage 3 the same way: if the Django checks, staged-backend build, and
   packaged request smoke pass, do not keep reading Django files just to narrate
   a passing scaffold.
+- The scaffold cannot know who owns the target's repository. If the target has no
+  GitHub `origin` remote, set `DEFAULT_GITHUB_RELEASE_OWNER` in
+  `electron/scripts/electron-builder-config.cjs`, which still names the starter's
+  owner, before building a package with update checks.
 - After each stage, checkpoint the result with `git status --short` and a short
   diff review before moving on.
 

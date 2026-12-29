@@ -1,12 +1,9 @@
 const { execFileSync } = require("node:child_process");
-const path = require("node:path");
 
 const WINDOWS_SIGNING_HASH_ALGORITHMS = ["sha256"];
 const DEFAULT_GITHUB_RELEASE_OWNER = "ephes";
 const DEFAULT_GITHUB_RELEASE_REPO = "desktop-django-starter";
 const DEFAULT_GITHUB_RELEASE_TYPE = "draft";
-// This path is only used while evaluating the builder config during packaging.
-const REPO_ROOT = path.resolve(__dirname, "..", "..", "..");
 
 function getTrimmedEnv(name, env = process.env) {
   const value = env[name];
@@ -78,9 +75,11 @@ function parseGithubRepositorySlug(value) {
 
 function readOriginGitRemote() {
   try {
+    // Git finds the repository from here at any depth: shells/electron/ in the
+    // starter, electron/ in a wrapped project.
     return execFileSync(
       "git",
-      ["-C", REPO_ROOT, "config", "--get", "remote.origin.url"],
+      ["-C", __dirname, "config", "--get", "remote.origin.url"],
       {
         encoding: "utf8",
         stdio: ["ignore", "pipe", "ignore"]

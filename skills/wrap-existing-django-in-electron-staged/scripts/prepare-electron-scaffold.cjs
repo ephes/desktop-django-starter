@@ -19,7 +19,7 @@ const IGNORED_DIRS = new Set([
 ]);
 const STARTER_TEMPLATE_CHECKSUMS = {
   "main.js": "52af6c1bab35f87a80c883f9a9eabd26a7acd6b097668e647ada10ca86cd5bd7",
-  "scripts/electron-builder-config.cjs": "d273efe85f67cdffe611fd35b78cadd42457c665ebd8aec297d293b5fdb5680b",
+  "scripts/electron-builder-config.cjs": "c213cac59686420c7e515818b1ba25f1b0f89412814a50dc1b8a7adb83422569",
   "scripts/launch-electron.cjs": "c383e90dc8ab279dcff53f4ba67375e17917bc7878df13a0a12e1b5244b9b0da",
   "scripts/stage-backend.cjs": "e83b4f283ac316abb04d36087dccae6aa53e2e3ebd036afc2621bde0e1478d20",
   "scripts/bundled-python.cjs": "bec1618edaa0288e5f55318e193d0418ade06f48fcde0d13fcb08098577540fc"

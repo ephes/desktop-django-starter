@@ -39,6 +39,16 @@ See the Required Output Shape section below for the complete target layout.
      → the target's packaged settings module)
    - Project structure (e.g., `src/` layout → the target's actual layout)
    - App identity (appId, productName, secret key placeholders)
+   - Update feed: set `DEFAULT_GITHUB_RELEASE_OWNER` and `DEFAULT_GITHUB_RELEASE_REPO` in
+     `electron-builder-config.cjs` to the target's repository. They apply when the build
+     finds no GitHub `origin` remote, and the starter's values would offer users this
+     starter as an update of their app
+   - Startup steps in `main.js` that need the starter's own code. Startup fails if the
+     target lacks them, so remove or replace each one it does not provide:
+     `recover_stale_routines` and `seed_demo_content` (starter management commands),
+     `state.json` in `migrateDatabase` (written by the starter's `app_state.py`), the
+     `db_worker` process (needs `django-tasks-db`), and the app folders listed in
+     `validatePackagedBackendRoot`
    - BrowserWindow `backgroundColor` in `main.js` — the starter uses a dark theme
      (`#222121`). Check the target app's actual color scheme and match it. A light-themed
      app needs a light background (e.g., `#ffffff`), otherwise the window flashes dark

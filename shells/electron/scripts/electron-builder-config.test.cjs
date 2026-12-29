@@ -1,6 +1,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 
 const {
@@ -133,6 +135,21 @@ test("electron-builder config falls back to the git origin remote for the update
       publishAutoUpdate: true
     }
   ]);
+});
+
+test("a wrapped project's update feed follows its own origin remote", t => {
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), "dds-update-feed-"));
+  t.after(() => fs.rmSync(project, { recursive: true, force: true }));
+  // Wrapped projects keep the shell in electron/, one level below their root.
+  const copy = path.join(project, "electron", "scripts", "electron-builder-config.cjs");
+  fs.mkdirSync(path.dirname(copy), { recursive: true });
+  fs.copyFileSync(path.join(__dirname, "electron-builder-config.cjs"), copy);
+  execFileSync("git", ["-C", project, "init", "-q"]);
+  execFileSync("git", ["-C", project, "remote", "add", "origin", "https://github.com/acme/wiki.git"]);
+
+  const [feed] = require(copy).getElectronUpdatePublishConfig({});
+
+  assert.equal(`${feed.owner}/${feed.repo}`, "acme/wiki");
 });
 
 test("electron-builder config allows generic update feed override", () => {

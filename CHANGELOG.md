@@ -6,6 +6,15 @@
   3.2.2 for security fixes, along with `sqlparse`, `soupsieve`, `cross-spawn`
   and the Rust crates `cookie`, `serde_json`, `url` and `zbus`.
 
+- Point the update check of wrapped apps at their own GitHub repository. The
+  builder config looked for the `origin` remote above the wrapped project, so a
+  local build offered releases of this starter as updates. Apps that are already
+  wrapped need the new `electron-builder-config.cjs`. GitHub Actions builds were
+  not affected.
+
+- List the starter-only startup steps and the update feed defaults in the wrap
+  skill, so wrapped apps do not fail at startup on missing commands.
+
 - Ship the Play font with the app instead of loading it from Google Fonts. Every
   page waited for that stylesheet, so a network that accepted the connection but
   never answered left the window empty for 30 seconds and kept Electron on its
