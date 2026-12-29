@@ -210,3 +210,50 @@ def test_seed_media_never_replace_user_files(tmp_path: Path) -> None:
     start()
     assert (uploads / "logo.txt").read_text() == "user"
     assert not (uploads / "photo.txt").exists()
+
+
+@pytest.mark.parametrize("extra", [{}, {"src/plugin.py": ""}], ids=["root", "root-and-src"])
+def test_seed_data_next_to_manage_py_reaches_the_first_start(
+    tmp_path: Path, extra: dict[str, str]
+) -> None:
+    repo = tmp_path / "repo"
+    scaffold_project(
+        repo, repo, {"db.sqlite3": "committed seed", "media/uploads/logo.txt": "seed", **extra}
+    )
+    # Staging copies the project files before its first uv call. Keep that tree
+    # and stop there: the rest downloads a Python runtime.
+    bundle = tmp_path / "bundle"
+    uv = tmp_path / "bin" / "uv"
+    uv.parent.mkdir()
+    uv.write_text('#!/bin/sh\ncp -R "$(dirname "$6")/backend" "$BUNDLE"\nexit 3\n')
+    uv.chmod(0o755)
+    (repo / "db.sqlite3").write_text("changed by local use")
+    result = subprocess.run(
+        ["node", "electron/scripts/stage-backend.cjs"],
+        cwd=repo,
+        env={
+            **os.environ,
+            "BUNDLE": str(bundle),
+            "PATH": f"{uv.parent}{os.pathsep}{os.environ['PATH']}",
+        },
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 3, result.stderr
+
+    data = tmp_path / "data"
+    subprocess.run(
+        [sys.executable, "-c", "import django; django.setup()"],
+        cwd=repo,
+        env={
+            **os.environ,
+            "DESKTOP_DJANGO_BUNDLE_DIR": str(bundle),
+            "DESKTOP_DJANGO_APP_DATA_DIR": str(data),
+            "DJANGO_SETTINGS_MODULE": "mysite.packaged_settings",
+        },
+        check=True,
+        timeout=60,
+    )
+    assert (data / "app.sqlite3").read_text() == "committed seed"
+    assert (data / "media" / "uploads" / "logo.txt").read_text() == "seed"

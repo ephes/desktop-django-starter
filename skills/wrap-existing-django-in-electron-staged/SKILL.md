@@ -64,7 +64,8 @@ model edits:
 - explicit target-side `just` shortcuts for `desktop-install`, `desktop-stage`, `desktop-packaged-start`, and `desktop-smoke`
 
 The scaffold uses a database or media folder as seed data only when git tracks
-it, and reports the ones it skips. The copied `stage-backend.cjs` packages only
+it, and reports the ones it skips. Staging copies them into the packaged backend,
+whether `manage.py` is at the repo root or in a folder below it. The copied `stage-backend.cjs` packages only
 files that git tracks plus new files it does not ignore.
 
 No model should do that copy or exact-string boilerplate rewrite work.

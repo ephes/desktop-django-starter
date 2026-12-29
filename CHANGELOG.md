@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Package the committed database and media of projects with `manage.py` at the
+  repo root when they are wrapped with the experimental staged scaffold. The
+  app started empty instead. Projects that are already wrapped need a new
+  scaffold, or a copy step for `db.sqlite3` and `media` in `copyRequiredFiles()`
+  of `electron/scripts/stage-backend.cjs`.
+
 ## CLI 0.1.9 - 2026-12-29
 
 This releases the `desktop-django-starter` CLI on PyPI. The CLI ships the wrap

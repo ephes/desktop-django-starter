@@ -794,9 +794,15 @@ function updateStageBackendScript(electronRoot, targetConfig) {
     'const repoRoot = path.resolve(__dirname, "..", "..");',
     stageBackendPath
   );
+  // A manage.py folder below the repo root is copied whole, with its seed data.
+  // Next to a manage.py at the root, the seed data need their own copy.
+  const { packagedManagePath, packagedRoots, seedDatabasePath, seedMediaPath } = targetConfig;
+  const rootSeedPaths = path.posix.dirname(packagedManagePath) === "."
+    ? [seedDatabasePath, seedMediaPath].filter(Boolean)
+    : [];
   const stagedCopyLines = [
     `  fs.cpSync(${sourceJoin(targetConfig.developmentManagePath)}, path.join(backendRoot, "manage.py"));`,
-    ...targetConfig.packagedRoots.map((relativePath) => (
+    ...[...packagedRoots, ...rootSeedPaths].map((relativePath) => (
       `  fs.cpSync(${sourceJoin(relativePath)}, ${backendJoin(relativePath)}, { recursive: true, dereference: true });`
     ))
   ].join("\n");
