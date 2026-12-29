@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Fix what a walk through the app as a user turned up:
+  - Clicking "Save" again while the first click is still being saved no longer
+    stores the pony twice or reports a conflict with your own change. "Release
+    Pony" is sent only once as well.
+  - My Ponies shows times in the time zone of the computer instead of UTC.
+  - "Open App Data Folder" is hidden in a plain browser, where it did nothing.
+  - "Start Routine" and "Clear Finished Routines" show a message when the
+    request fails. "5s ago" no longer stays on the page for hours.
+  - Pages no longer scroll sideways in narrow windows or with long names.
+  - The release dialog keeps the keyboard focus inside and gives it back. Row
+    actions, routine states and form errors have names for screen readers, and
+    small text has more contrast.
+  - The Quickstart names its prerequisites and starts with the clone.
+
 - Update dependencies.
 
 - Run the tests faster and make them depend less on the speed of the machine.

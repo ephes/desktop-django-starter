@@ -20,7 +20,7 @@
         </div>
         {% for task in tasks %}
         <div class="task-row" data-task-id="{{ task.pk }}" data-status="{{ task.status }}">
-            <div class="pulse-indicator indicator-{{ task.status|lower }}">
+            <div class="pulse-indicator indicator-{{ task.status|lower }}" role="img" aria-label="{{ task.get_status_display }}">
                 {% if task.status == "RUNNING" %}
                     <div class="pulse-ring"></div>
                     <div class="pulse-ring"></div>
@@ -128,19 +128,31 @@
         } else if (status === "FAILED") {
             inner += '<span class="pulse-x">&times;</span>';
         }
-        return '<div class="pulse-indicator indicator-' + status.toLowerCase() + '">' + inner + "</div>";
+        const label = status.charAt(0) + status.slice(1).toLowerCase();
+        return '<div class="pulse-indicator indicator-' + status.toLowerCase() + '" role="img" aria-label="' + label + '">' + inner + "</div>";
+    }
+
+    function finishedText(duration, completedAt) {
+        let text = duration ? duration + "s" : "";
+        if (completedAt) {
+            if (text) text += " \u00b7 ";
+            text += relativeTime(completedAt);
+        }
+        return text;
     }
 
     function metaText(task) {
         if (task.status === "PENDING") return "queued";
         if (task.status === "RUNNING") return elapsedSince(task.started_at) || "\u2026";
-        let text = "";
-        if (task.duration != null) text += task.duration + "s";
-        if (task.completed_at) {
-            if (text) text += " \u00b7 ";
-            text += relativeTime(task.completed_at);
-        }
-        return text;
+        return finishedText(task.duration, task.completed_at);
+    }
+
+    function showError(message) {
+        const errorEl = document.getElementById("run-task-error");
+        errorEl.textContent = message;
+        errorEl.hidden = !message;
+        // "Clear Finished Routines" sits below a list that can be long.
+        if (message) errorEl.scrollIntoView({block: "nearest"});
     }
 
     function resultHTML(task) {
@@ -172,7 +184,10 @@
             html += '<div class="task-row" data-task-id="' + task.id + '" data-status="' + task.status + '">';
             html += indicatorHTML(task.status);
             html += '<div class="task-name">' + escapeHTML(task.label) + "</div>";
-            html += '<div class="task-meta">' + metaText(task) + "</div>";
+            html += '<div class="task-meta"';
+            if (task.completed_at) html += ' data-completed="' + task.completed_at + '"';
+            if (task.duration) html += ' data-duration="' + task.duration + '"';
+            html += ">" + metaText(task) + "</div>";
             html += "</div>";
             html += resultHTML(task);
         }
@@ -225,41 +240,27 @@
         })
         .then(function(r) {
             return r.json().catch(function() { return {}; }).then(function(data) {
-                var errorEl = document.getElementById("run-task-error");
-                if (r.ok) {
-                    errorEl.hidden = true;
-                } else {
-                    // Capacity refusals (503) and other failures carry an
-                    // ``error`` message; show it instead of failing silently.
-                    errorEl.textContent = data.error || "The routine could not be started. Please try again.";
-                    errorEl.hidden = false;
-                }
+                // Capacity refusals (503) and other failures carry an
+                // ``error`` message; show it instead of failing silently.
+                showError(r.ok ? "" : data.error || "The routine could not be started. Please try again.");
                 startPolling();
             });
         })
         .catch(function(err) {
             console.error("Run task error:", err);
+            showError("The routine could not be started. Please try again.");
         });
     });
 
-    // On page load, update server-rendered meta for terminal tasks
-    // (Django templates can't compute relative time client-side)
-    document.querySelectorAll(".task-row").forEach(function(row) {
-        var status = row.getAttribute("data-status");
-        if (status === "DONE" || status === "FAILED") {
-            var meta = row.querySelector(".task-meta");
-            if (!meta) return;
-            var duration = meta.getAttribute("data-duration");
-            var completed = meta.getAttribute("data-completed");
-            var text = "";
-            if (duration) text += duration + "s";
-            if (completed) {
-                if (text) text += " \u00b7 ";
-                text += relativeTime(completed);
-            }
-            if (text) meta.textContent = text;
-        }
-    });
+    // Polling stops once all routines are finished, so "5s ago" has to be
+    // kept current here. This also fills in the server-rendered rows.
+    function refreshFinishedTimes() {
+        document.querySelectorAll(".task-meta[data-completed]").forEach(function(meta) {
+            meta.textContent = finishedText(meta.dataset.duration, meta.dataset.completed);
+        });
+    }
+    refreshFinishedTimes();
+    setInterval(refreshFinishedTimes, 10000);
 
     // Clear terminal history and refresh retained active routines
     var clearBtn = document.getElementById("clear-tasks-btn");
@@ -272,9 +273,11 @@
                 if (!response.ok) throw new Error("Could not clear finished routines");
                 clearTimeout(pollTimer);
                 pollTimer = null;
+                showError("");
                 poll();
             }).catch(function(err) {
                 console.error("Clear task error:", err);
+                showError("Finished routines could not be cleared. Please try again.");
             });
         });
     }

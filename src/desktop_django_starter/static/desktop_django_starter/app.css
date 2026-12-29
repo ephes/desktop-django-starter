@@ -47,6 +47,9 @@
 /* ── Reset & base ────────────────────────────────────── */
 *, *::before, *::after { box-sizing: border-box; }
 
+/* Our own display values would otherwise show hidden elements. */
+[hidden] { display: none !important; }
+
 :focus-visible {
     outline: 2px solid var(--teal-bright);
     outline-offset: 2px;
@@ -59,6 +62,7 @@ body {
     min-height: 100vh;
     display: flex;
     flex-direction: column;
+    overflow-wrap: break-word;
 }
 
 /* ── Top navigation bar ──────────────────────────────── */
@@ -85,6 +89,7 @@ body {
     text-transform: uppercase;
     color: var(--teal-bright);
     margin: 0;
+    min-height: 2.9rem;
     display: flex;
     align-items: center;
     gap: 0.25rem;
@@ -113,7 +118,7 @@ body {
     letter-spacing: 0.06em;
     text-transform: uppercase;
     text-decoration: none;
-    color: rgba(255, 255, 255, 0.45);
+    color: rgba(255, 255, 255, 0.5);
     padding: 0.25rem 0.5rem;
     border-radius: 0.3rem;
     transition: color 0.2s, background 0.2s;
@@ -418,7 +423,7 @@ tbody tr:hover {
 }
 
 .status-done {
-    color: var(--teal-deep);
+    color: var(--teal-dark);
     background: rgba(16, 141, 130, 0.1);
 }
 
@@ -725,7 +730,7 @@ textarea {
 
 .task-result-value {
     font-weight: 600;
-    color: var(--teal-deep);
+    color: var(--teal-dark);
 }
 
 .task-result-done {
@@ -734,7 +739,7 @@ textarea {
 
 .task-result-error {
     font-weight: 600;
-    color: var(--danger);
+    color: var(--danger-hover);
 }
 
 .task-result-failed {
@@ -852,7 +857,7 @@ textarea {
 /* ── Footer ──────────────────────────────────────────── */
 .site-footer {
     background: var(--dark);
-    color: rgba(255, 255, 255, 0.45);
+    color: rgba(255, 255, 255, 0.5);
     padding: 0.75rem 1.25rem;
     font-size: 0.85rem;
     letter-spacing: 0.06em;
@@ -869,14 +874,19 @@ textarea {
 .modal-overlay {
     position: fixed;
     inset: 0;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    padding: 0;
+    border: 0;
     background: rgba(0, 0, 0, 0.4);
-    display: none;
+    color: inherit;
     align-items: center;
     justify-content: center;
-    z-index: 100;
 }
 
-.modal-overlay.is-open {
+.modal-overlay[open] {
     display: flex;
 }
 
@@ -893,6 +903,59 @@ textarea {
     font-size: 1.05rem;
     margin: 0 0 1.5rem;
     line-height: 1.5;
+}
+
+/* ── Narrow windows ──────────────────────────────────── */
+@media (max-width: 40rem) {
+    .topnav-inner,
+    .topnav-right {
+        flex-wrap: wrap;
+    }
+
+    /* One block per pony: name and actions, status and date, notes. */
+    table,
+    tbody {
+        display: block;
+    }
+
+    thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+
+    tbody tr {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 0.5rem 1rem;
+        align-items: start;
+        padding: 1rem 1.5rem;
+    }
+
+    tbody td,
+    tbody td:first-child,
+    tbody td:last-child {
+        padding: 0;
+    }
+
+    .cell-title,
+    .cell-notes {
+        max-width: none;
+    }
+
+    td.cell-date {
+        padding-left: 0;
+    }
+
+    .row-actions {
+        grid-area: 1 / 2;
+    }
+
+    .cell-notes {
+        grid-area: 3 / 1 / auto / span 2;
+    }
 }
 
 /* ── Utility ─────────────────────────────────────────── */

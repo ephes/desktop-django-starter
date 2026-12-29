@@ -220,13 +220,14 @@ const calls = [];
 function element(id) {
     return elements[id] ||= {
         hidden: false, disabled: false,
-        classList: {add() {}, remove() {}, contains() {return true;}},
+        showModal() {}, close() {},
         addEventListener(event, fn) {listeners[id + ':' + event] = fn;},
         focus() {},
     };
 }
+let href = URL;
 const link = {
-    getAttribute(name) {return name === 'href' ? URL : REVISION;},
+    getAttribute(name) {return name === 'href' ? href : REVISION;},
     closest() {return {querySelector() {return {textContent: 'Displayed'};}};},
 };
 vm.runInNewContext(SCRIPT, {
@@ -238,6 +239,7 @@ vm.runInNewContext(SCRIPT, {
     },
     fetch(url, options) {
         calls.push({url, options});
+        if (status === 0) return Promise.reject(new TypeError('offline'));
         return Promise.resolve({ok: status === 200, status, url: status === 200 ? LIST_URL : ''});
     },
     window: {location: {reload() {reloads++;}, assign(target) {navigations.push(target);}}},
@@ -247,6 +249,8 @@ function open() {
 }
 open();
 listeners['delete-confirm:click']();
+// A double click must not send the release twice.
+assert.equal(elements['delete-confirm'].disabled, true);
 setImmediate(() => {
     assert.equal(calls[0].url, URL);
     const body = new URLSearchParams(calls[0].options.body);
@@ -291,6 +295,29 @@ setImmediate(() => {
                 listeners['delete-confirm:click']();
                 setImmediate(() => {
                     assert.deepEqual(navigations, [LIST_URL, PLAIN_LIST_URL]);
+                    // Without a connection the user can try again.
+                    status = 0;
+                    open();
+                    listeners['delete-confirm:click']();
+                    setImmediate(() => {
+                        assert.match(elements['delete-error'].textContent, /try again/);
+                        assert.equal(elements['delete-confirm'].disabled, false);
+                        // Closed and opened again while the request runs.
+                        listeners['delete-confirm:click']();
+                        listeners['delete-cancel:click']();
+                        open();
+                        assert.equal(elements['delete-confirm'].disabled, true);
+                        // A late failure must not show up at another pony.
+                        href = '/other/';
+                        open();
+                        assert.equal(elements['delete-confirm'].disabled, false);
+                        setImmediate(() => {
+                            assert.equal(elements['delete-error'].hidden, true);
+                            href = URL;
+                            open();
+                            assert.equal(elements['delete-confirm'].disabled, false);
+                        });
+                    });
                 });
             });
         });

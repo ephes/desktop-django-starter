@@ -300,12 +300,14 @@ alongside lint, Python/CLI tests, Electron Node-side tests, and the docs build.
 
 ## Quickstart
 
+You need Git, [`uv`](https://docs.astral.sh/uv/) and [`just`](https://just.systems/).
 The Electron shell needs Node.js 22.12 or newer (required by Electron 45); CI uses Node 22.
 Electron 45 apps run on macOS 13 (Ventura) or newer and on 64-bit Windows and Linux only.
 
-1. `just install`
-2. `just electron-install`
-3. `just dev`
+1. `git clone https://github.com/ephes/desktop-django-starter.git && cd desktop-django-starter`
+2. `just install`
+3. `just electron-install`
+4. `just dev` (the first start downloads Electron and can take a few minutes)
 
 For backend-only work, use `just backend-dev`.
 When you need the real `/tasks/` demo outside Electron, run `just task-worker` in a second terminal.

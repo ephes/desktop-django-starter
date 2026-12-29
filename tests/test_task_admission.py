@@ -124,6 +124,7 @@ function element(id) {
     return elements[id] ||= {
         hidden: true, textContent: '', innerHTML: '',
         addEventListener(event, fn) {listeners[id + ':' + event] = fn;},
+        scrollIntoView() {},
     };
 }
 vm.runInNewContext(SCRIPT, {
@@ -139,6 +140,7 @@ vm.runInNewContext(SCRIPT, {
     },
     setTimeout() {return 1;},
     clearTimeout() {},
+    setInterval() {},
     console,
 });
 listeners['run-task-btn:click']();

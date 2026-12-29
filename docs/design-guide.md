@@ -63,6 +63,7 @@ All colors are CSS custom properties defined in `:root` in `app.css`. No hardcod
 - Panel toolbar: negative margin to span full panel width, `1.5rem` padding top and bottom
 - Table: full panel width via negative margins, cell padding `1rem`, first/last cell padding `1.5rem`
 - Logo: `4rem` with `margin: -1rem 0` to extend beyond topnav
+- Windows up to `40rem` wide: the topnav wraps, and each pony becomes a block (name and actions, status and date, notes) instead of a table row
 - Font: Play, weights 400 and 700 only, shipped in `src/desktop_django_starter/static/desktop_django_starter/fonts/`. These are the unmodified files from the [Google Fonts repository](https://github.com/google/fonts/tree/main/ofl/play). Keep `OFL.txt` next to them, and do not subset them: the license reserves the name "Play" for the original
 
 ## Design Patterns
@@ -83,7 +84,7 @@ Inline colored badges with matching text and background:
 
 - Grazing: gray text on light gray (`rgba(0,0,0,0.06)`)
 - Galloping: amber text on light amber (`rgba(212,148,10,0.12)`)
-- Show Ready: teal text on light teal (`rgba(16,141,130,0.1)`)
+- Show Ready: dark teal text (`--teal-dark`) on light teal (`rgba(16,141,130,0.1)`)
 
 ### Buttons
 
@@ -94,7 +95,7 @@ Inline colored badges with matching text and background:
 
 ### Delete Modal
 
-In-page overlay instead of separate page. Fetch-based POST with CSRF token from cookie. Accessible: `role="dialog"`, `aria-modal="true"`, Escape key closes, focus lands on cancel button.
+In-page overlay instead of separate page. Fetch-based POST with CSRF token from cookie. A native `<dialog>` opened with `showModal()`: it keeps the keyboard focus inside, closes on Escape and returns the focus to the row. Focus lands on the cancel button. The confirm button is disabled while the request runs.
 
 ### Form Validation
 
@@ -105,6 +106,9 @@ Custom client-side validation with `novalidate` on the form. Inline tooltip appe
 - Small upward-pointing connector triangle
 - `justify-self: start` to prevent full-width stretch
 - Disappears on input
+- Linked to its field with `aria-invalid` and `aria-describedby`
+
+`base.html` ignores a second submit of the same form for five seconds, so an impatient second click does not save twice.
 
 ### Table Rows
 
@@ -114,7 +118,7 @@ Custom client-side validation with `novalidate` on the form. Inline tooltip appe
 - `vertical-align: top` on all cells
 - Title column: `max-width: 14rem`, bold, `--teal-dark` color
 - Notes column: muted color, `max-width: 20rem`, truncated to 20 words
-- Date column: right-aligned, date and time on separate lines
+- Date column: right-aligned, date and time on separate lines. Django renders UTC, and a small script shows the time zone of the user's computer
 - Actions: Edit (pencil) + Delete (X-in-circle) icons, 16px, muted gray, colored on hover
 
 ### Header Background Images

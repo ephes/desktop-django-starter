@@ -758,6 +758,7 @@ const context = {
     },
     setTimeout() {scheduled++; return 1;},
     clearTimeout() {cancelled++;},
+    setInterval() {},
     fetch(url, options) {
         calls.push({url, options});
         if (OVERLAP && calls.length === 1) {

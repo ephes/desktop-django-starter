@@ -18,7 +18,7 @@
                 <th>Status</th>
                 <th>Personality</th>
                 <th class="th-right">Updated</th>
-                <th></th>
+                <th aria-label="Actions"></th>
             </tr>
         </thead>
         <tbody>
@@ -27,12 +27,12 @@
                     <td class="cell-title">{{ item.title }}</td>
                     <td><span class="status-badge status-{{ item.status }}">{{ item.get_status_display }}</span></td>
                     <td class="cell-notes">{{ item.notes|default:"—"|truncatewords:20 }}</td>
-                    <td class="cell-date">{{ item.updated_at|date:"Y-m-d" }}<br>{{ item.updated_at|date:"H:i" }}</td>
+                    <td class="cell-date"><time datetime="{{ item.updated_at|date:'c' }}">{{ item.updated_at|date:"Y-m-d" }}<br>{{ item.updated_at|date:"H:i" }}</time></td>
                     <td class="row-actions">
-                        <a href="{% url 'example_app:item-update' item.pk %}?page={{ page_obj.number }}" class="action-edit" title="Edit">
+                        <a href="{% url 'example_app:item-update' item.pk %}?page={{ page_obj.number }}" class="action-edit" title="Edit" aria-label="Edit {{ item.title }}">
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>
                         </a>
-                        <a href="{% url 'example_app:item-delete' item.pk %}?page={{ page_obj.number }}" data-revision="{{ item.displayed_revision }}" class="action-delete" title="Release">
+                        <a href="{% url 'example_app:item-delete' item.pk %}?page={{ page_obj.number }}" data-revision="{{ item.displayed_revision }}" class="action-delete" title="Release" aria-label="Release {{ item.title }}">
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></svg>
                         </a>
                     </td>
@@ -72,9 +72,9 @@
 {% endif %}
 
 {% csrf_token %}
-<div class="modal-overlay" id="delete-modal">
-    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="delete-modal-title">
-        <p class="modal-text">Release <strong id="delete-modal-title"></strong>?</p>
+<dialog class="modal-overlay" id="delete-modal" aria-labelledby="delete-modal-text">
+    <div class="modal">
+        <p class="modal-text" id="delete-modal-text">Release <strong id="delete-modal-title"></strong>?</p>
         <p id="delete-error" role="alert" hidden></p>
         <a id="delete-reload" hidden>Reload current pony</a>
         <div class="actions actions-right">
@@ -82,8 +82,20 @@
             <button type="button" class="danger" id="delete-confirm">Release Pony</button>
         </div>
     </div>
-</div>
+</dialog>
 
+<script>
+// The server renders UTC; show the time of the user's computer instead.
+document.querySelectorAll("time[datetime]").forEach(function(el) {
+    var date = new Date(el.dateTime);
+    function pad(number) { return String(number).padStart(2, "0"); }
+    el.replaceChildren(
+        date.getFullYear() + "-" + pad(date.getMonth() + 1) + "-" + pad(date.getDate()),
+        document.createElement("br"),
+        pad(date.getHours()) + ":" + pad(date.getMinutes())
+    );
+});
+</script>
 <script>
 (function() {
     var modal = document.getElementById("delete-modal");
@@ -91,6 +103,7 @@
     var confirmBtn = document.getElementById("delete-confirm");
     var cancelBtn = document.getElementById("delete-cancel");
     var deleteUrl = "";
+    var pendingUrl = null;
     var revision = "";
     var clearAll = false;
     var errorEl = document.getElementById("delete-error");
@@ -111,20 +124,15 @@
         confirmBtn.textContent = clearAll ? "Release All Ponies" : "Release Pony";
         errorEl.hidden = true;
         reloadEl.hidden = true;
-        confirmBtn.disabled = false;
-        modal.classList.add("is-open");
+        // The dialog can be closed and opened again while a request runs.
+        confirmBtn.disabled = url === pendingUrl;
+        modal.showModal();
         cancelBtn.focus();
     }
 
     function closeModal() {
-        modal.classList.remove("is-open");
+        modal.close();
     }
-
-    document.addEventListener("keydown", function(e) {
-        if (e.key === "Escape" && modal.classList.contains("is-open")) {
-            closeModal();
-        }
-    });
 
     document.addEventListener("click", function(e) {
         var link = e.target.closest(".action-delete");
@@ -142,6 +150,8 @@
     });
 
     confirmBtn.addEventListener("click", function() {
+        var requestUrl = pendingUrl = deleteUrl;
+        confirmBtn.disabled = true;
         fetch(deleteUrl, {
             method: "POST",
             headers: {
@@ -163,6 +173,8 @@
                 }
                 return;
             }
+            pendingUrl = null;
+            if (requestUrl !== deleteUrl) return;
             errorEl.textContent = clearAll
                 ? "The stable changed or could not be cleared. Reload before releasing all."
                 : response.status === 409
@@ -172,12 +184,14 @@
             reloadEl.href = clearAll ? "{% url 'example_app:item-list' %}" : deleteUrl;
             reloadEl.textContent = clearAll ? "Reload current stable" : "Reload current pony";
             reloadEl.hidden = false;
-            confirmBtn.disabled = true;
         }).catch(function() {
+            pendingUrl = null;
+            if (requestUrl !== deleteUrl) return;
             errorEl.textContent = clearAll
                 ? "The stable could not be cleared. Please try again."
                 : "The pony could not be released. Please try again.";
             errorEl.hidden = false;
+            confirmBtn.disabled = false;
         });
     });
 
